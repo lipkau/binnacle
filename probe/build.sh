@@ -1,38 +1,36 @@
 #!/usr/bin/env bash
-# Builds and signs dist/car-probe.apk without Gradle.
+# Builds dist/car-probe.apk and signs it with the one key the unit accepts.
+# The key is never in git. It lives at signing/probe.keystore, or wherever CAR_PROBE_KEYSTORE points.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-TOOLS="${CAR_TOOLS:-$ROOT/../.tools}"
-export JAVA_HOME="$TOOLS/jdk"
-export PATH="$JAVA_HOME/bin:$PATH"
-BT="$TOOLS/sdk/build-tools/34.0.0"
-JAR="$TOOLS/sdk/platforms/android-34/android.jar"
-OUT="$ROOT/build"
-rm -rf "$OUT"
-mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex" "$ROOT/dist" "$ROOT/signing"
+source "$ROOT/tools.sh"
 
-"$BT/aapt2" compile --dir "$ROOT/res" -o "$OUT/res.zip"
-"$BT/aapt2" link -I "$JAR" --manifest "$ROOT/AndroidManifest.xml" --java "$OUT/gen" \
-  --min-sdk-version 29 --target-sdk-version 34 -o "$OUT/unsigned.apk" "$OUT/res.zip"
+# SHA-256 of the certificate that signed every Car Probe on the unit. Android installs an update only if it is signed
+# with the same certificate, so a build with any other key is useless and must never be produced.
+CERT=7fbcacec103e84ed495a321ae4b6d3e8d1547c6ef4455894bb1b5a406d650481
+KS="${CAR_PROBE_KEYSTORE:-$ROOT/signing/probe.keystore}"
+PASS=carprobe
 
-find "$ROOT/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
-javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -d "$OUT/classes" @"$OUT/sources.txt"
-find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"
-"$BT/d8" --release --min-api 29 --lib "$JAR" --output "$OUT/dex" @"$OUT/classes.txt"
-
-python3 -I - "$OUT/unsigned.apk" "$OUT/dex/classes.dex" <<'PY'
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1], 'a', zipfile.ZIP_DEFLATED) as z:
-    z.write(sys.argv[2], 'classes.dex')
-PY
-"$BT/zipalign" -f -p 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
-
-KS="$ROOT/signing/probe.keystore"
+# Check the key before compiling: a missing key used to be replaced by a new one without a word.
 if [ ! -f "$KS" ]; then
-  keytool -genkeypair -keystore "$KS" -storepass carprobe -keypass carprobe -alias probe \
-    -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Car Probe" >/dev/null 2>&1
+  echo "No signing key at $KS. Copy the original key there (see README.md); never create a new one." >&2
+  exit 1
 fi
-"$BT/apksigner" sign --ks "$KS" --ks-pass pass:carprobe --key-pass pass:carprobe \
-  --out "$ROOT/dist/car-probe.apk" "$OUT/aligned.apk"
-"$BT/apksigner" verify "$ROOT/dist/car-probe.apk"
-ls -la "$ROOT/dist/car-probe.apk"
+found=$(keytool -list -v -keystore "$KS" -storepass "$PASS" -alias probe 2>/dev/null \
+  | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
+if [ "$found" != "$CERT" ]; then
+  echo "The key at $KS has certificate ${found:-unreadable}, not $CERT. The unit would refuse this update." >&2
+  exit 1
+fi
+
+"$ROOT/compile.sh"
+mkdir -p "$ROOT/dist"
+"$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --key-pass "pass:$PASS" --ks-key-alias probe \
+  --out "$ROOT/dist/car-probe.apk" "$ROOT/build/aligned.apk"
+signed=$("$BT/apksigner" verify --print-certs "$ROOT/dist/car-probe.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+if [ "$signed" != "$CERT" ]; then
+  rm -f "$ROOT/dist/car-probe.apk"
+  echo "The signed APK has certificate $signed, not $CERT." >&2
+  exit 1
+fi
+sha256sum "$ROOT/dist/car-probe.apk"

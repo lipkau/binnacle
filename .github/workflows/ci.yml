@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  # No path filter: the required `CI result` check must report on every pull request.
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Pull requests cancel superseded runs.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: devops-actions/actionlint@1127887bc5b38beddaafc906b5f293430ef6d255 # v2.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx biome ci --reporter=github
+
+  probe:
+    name: Car Probe
+    runs-on: ubuntu-latest
+    env:
+      # Holds only the Robolectric downloads here: the JDK and SDK come from the steps below.
+      CAR_TOOLS: ${{ github.workspace }}/../car-tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android build-tools 34.0.0 and platform android-34
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34" >/dev/null
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CAR_TOOLS }}/robolectric
+          key: robolectric-${{ hashFiles('probe/test/run-tests.sh') }}
+      # Compiles without signing: the key never reaches GitHub.
+      - run: probe/compile.sh
+      - run: probe/test/run-tests.sh
+
+  # The only check a main branch ruleset would require. Add every new job to `needs`.
+  ci-result:
+    name: CI result
+    if: always()
+    needs: [checks, probe]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job passed or was skipped
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

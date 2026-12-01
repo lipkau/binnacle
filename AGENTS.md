@@ -5,7 +5,7 @@ diagnostic Android app (Java, no Gradle) whose reports decide what the planned l
 
 ## Validate
 
-`npm ci && npm run lint` checks the Markdown. For the app, see [`probe/README.md`](probe/README.md).
+`npm ci && npm run lint` checks the Markdown. [CONTRIBUTING.md](CONTRIBUTING.md) covers the app and its signing key.
 
 ## Rules
 

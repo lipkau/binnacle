@@ -1,0 +1,9 @@
+node_modules/
+.env
+*.env
+# Build output and the Android signing key never belong in git.
+probe/build/
+probe/dist/
+probe/signing/
+*.keystore
+*.jks

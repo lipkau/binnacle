@@ -1,0 +1,24 @@
+Car Probe: diagnostic app for the Dynavin
+
+1. Plug this stick into the Dynavin.
+2. Open the file manager, go to the stick and tap car-probe.apk.
+3. If Android asks, allow installing unknown apps for the file manager, then tap Install.
+   If an older Car Probe is installed, install over it; do not uninstall it.
+   Step 1 of the app must say "Car Probe version 1.2".
+   If notification access says "Restricted setting": tap OK, go back to step 1,
+   tap "Open Car Probe app info", then the three dots at the top right,
+   then "Allow restricted settings". Then tap Allow again.
+4. Open Car Probe and follow the 13 steps. Steps 1-11 take about 40 minutes, car parked,
+   both phones with you. Run the scan in step 3 again, even if you ran it before.
+   Step 8 has you call the Pixel from the iPhone and answer with the steering wheel.
+   Keep your test home app installed: step 11 switches between it and the
+   Dynavin home screen to see what feeds the display behind the steering wheel.
+   Step 12 records an optional drive of about 15 minutes. Start it while parked, then
+   leave the screen alone. When parked again, tap "I'm parked: finish the drive".
+   It records speed, time and distance, but not your position.
+   You can save a report before the drive and another one after it.
+5. On the last step, tick "Also include the radio, phone, home and vehicle app files",
+   keep this stick plugged in, and tap "Save the report". Choose this stick in the file picker.
+   If the stick does not show up or saving fails, tap "Choose the USB stick again".
+   Last resort: a copy is in the unit's Download folder; copy it to the stick with the file manager.
+6. Bring back the file dynavin-probe-report-....zip.

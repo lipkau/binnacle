@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Runs the JVM logic checks and the Robolectric smoke test against the last ./build.sh output.
+# Downloads Maven, Robolectric 4.13 and JUnit once into ../.tools/robolectric.
+set -euo pipefail
+P=$(cd "$(dirname "$0")/.." && pwd)
+TOOLS=${CAR_TOOLS:-$P/../.tools}
+R=$TOOLS/robolectric
+export JAVA_HOME=$TOOLS/jdk PATH=$TOOLS/jdk/bin:$PATH
+JAR=$TOOLS/sdk/platforms/android-34/android.jar
+
+if [ ! -f "$R/ready" ]; then
+  rm -rf "$R"; mkdir -p "$R/mvn" "$R/deps"
+  V=3.9.9; U=https://repo1.maven.org/maven2/org/apache/maven/apache-maven/$V/apache-maven-$V-bin.tar.gz
+  curl -sSfL -o "$R/maven.tgz" "$U"
+  echo "$(curl -sSfL "$U.sha512")  $R/maven.tgz" | sha512sum -c - >/dev/null
+  tar -xzf "$R/maven.tgz" -C "$R/mvn" --strip-components=1
+  cat > "$R/pom.xml" <<'POM'
+<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
+<groupId>x</groupId><artifactId>smoke</artifactId><version>1</version>
+<repositories><repository><id>google</id><url>https://dl.google.com/android/maven2</url></repository></repositories>
+<dependencies>
+<dependency><groupId>org.robolectric</groupId><artifactId>robolectric</artifactId><version>4.13</version></dependency>
+<dependency><groupId>junit</groupId><artifactId>junit</artifactId><version>4.13.2</version></dependency>
+</dependencies></project>
+POM
+  "$R/mvn/bin/mvn" -q -B -f "$R/pom.xml" -Dmaven.repo.local="$R/m2" dependency:copy-dependencies \
+      -DoutputDirectory="$R/deps" -DincludeScope=runtime
+  for a in "$R"/deps/*.aar; do [ -f "$a" ] || continue; unzip -q -o -p "$a" classes.jar > "${a%.aar}-aar.jar"; rm "$a"; done
+  touch "$R/ready"
+fi
+
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+mkdir -p "$W/logic" "$W/classes/com/android/tools" "$W/home"
+javac -encoding UTF-8 -nowarn -d "$W/logic" "$P"/src/app/carprobe/dynavin/{Redact,DexStrings,DriveFilter}.java "$P/test/LogicTest.java"
+java -cp "$W/logic" app.carprobe.dynavin.LogicTest "$P/build/dex/classes.dex"
+
+cat > "$W/classes/com/android/tools/test_config.properties" <<CFG
+android_merged_manifest=$P/AndroidManifest.xml
+android_resource_apk=$P/build/aligned.apk
+android_custom_package=app.carprobe.dynavin
+CFG
+CP="$P/build/classes:$(ls "$R"/deps/*.jar | tr '\n' ':')$JAR"
+javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -cp "$CP" -d "$W/classes" "$P/test/SmokeTest.java" 2>&1 | grep -v '^Note' || true
+java -Xmx1500m -Duser.home="$W/home" -cp "$W/classes:$CP" org.junit.runner.JUnitCore app.carprobe.dynavin.SmokeTest > "$W/smoke.log" 2>&1 \
+  && { tail -2 "$W/smoke.log"; } \
+  || { grep -v -E '^\s+at (org\.junit|java\.base|jdk\.|sun\.|org\.robolectric\.internal)' "$W/smoke.log" | tail -40; exit 1; }

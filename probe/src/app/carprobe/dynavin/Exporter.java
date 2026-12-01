@@ -1,0 +1,236 @@
+package app.carprobe.dynavin;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
+import android.provider.MediaStore;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/** Packs the report into one zip and copies it to every location the unit allows. */
+final class Exporter {
+    private static final int MAX_VEHICLE_APPS = 10;
+    private static final long MAX_VEHICLE_APK = 60L * 1024 * 1024;
+    private static final java.util.regex.Pattern VEHICLE_APP = java.util.regex.Pattern.compile(
+            "vehicle|\\bobd|can_?(bus|box|log)|\\bhud\\b|car_?info|carservice|\\bmcu");
+
+    private Exporter() {}
+
+    /** Finished reports live here, outside the cache, so a save can be retried even after the app was closed. */
+    static File folder(Context c) {
+        File dir = new File(c.getFilesDir(), "exports");
+        dir.mkdirs();
+        return dir;
+    }
+
+    static File build(Context c, boolean includeApks) throws Exception {
+        Report.event("MARK", "export");
+        RecorderService service = RecorderService.instance;
+        // Each collector is optional: a failure is written into the report instead of stopping the save.
+        StringBuilder state = new StringBuilder();
+        collect(state, "Connections", () -> Scan.connections(c));
+        collect(state, "Media sessions", () -> service == null ? "not recording\n" : service.mediaSnapshot());
+        collect(state, "Calls", () -> Scan.calls(c));
+        collect(state, "Home", () -> Scan.homeState(c));
+        state.append("\n== Report health ==\nevents=").append(Report.eventCount()).append(" dropped after timeline limit=")
+                .append(Report.droppedCount()).append(" file write failures=").append(Report.writeFailures()).append('\n');
+        Report.write("final-state.txt", state.toString());
+        Report.write("logcat.txt", logcat());
+        if (!Report.flush()) Report.append("errors.txt", "export: report files were still being written");
+
+        // Keep only the newest older report as a fallback, so storage does not fill up over repeated saves.
+        File[] old = folder(c).listFiles((dir, name) -> name.endsWith(".zip"));
+        if (old != null && old.length > 1) {
+            java.util.Arrays.sort(old, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            for (int i = 1; i < old.length; i++) old[i].delete();
+        }
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+        File partial = new File(folder(c), "dynavin-probe-report-" + stamp + ".zip.part");
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(partial))) {
+            addTree(out, Report.dir(), "");
+            if (includeApks) addApks(c, out);
+        }
+        File zip = new File(folder(c), "dynavin-probe-report-" + stamp + ".zip");
+        if (!partial.renameTo(zip)) throw new IOException("Could not finish " + zip.getName());
+        return zip;
+    }
+
+    private interface Collector {
+        String run() throws Exception;
+    }
+
+    private static void collect(StringBuilder s, String title, Collector collector) {
+        s.append("== ").append(title).append(" ==\n");
+        try {
+            s.append(collector.run());
+        } catch (Throwable t) {
+            s.append("unavailable: ").append(t).append('\n');
+        }
+    }
+
+    private static String logcat() {
+        try {
+            StringBuilder s = new StringBuilder();
+            for (String line : Scan.exec(15, "logcat", "-d", "--pid=" + android.os.Process.myPid(), "-v", "threadtime", "-t", "20000").split("\n")) {
+                s.append(Redact.text(line)).append('\n');
+            }
+            return s.toString();
+        } catch (Throwable t) {
+            return "unavailable: " + t + "\n";
+        }
+    }
+
+    private static void addTree(ZipOutputStream out, File dir, String prefix) throws IOException {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isDirectory()) addTree(out, f, prefix + f.getName() + "/");
+            else addFile(out, f, prefix + f.getName());
+        }
+    }
+
+    private static void addApks(Context c, ZipOutputStream out) {
+        SharedPreferences prefs = Prefs.get(c);
+        java.util.Set<String> packages = new java.util.LinkedHashSet<>(java.util.Arrays.asList(
+                prefs.getString(Prefs.RADIO_APP, null), prefs.getString(Prefs.PHONE_APP, null), prefs.getString(Prefs.HOME_APP, null), prefs.getString(Prefs.WAKE_APP, null)));
+        packages.addAll(vehiclePackages(c));
+        for (String pkg : packages) {
+            if (pkg == null) continue;
+            try {
+                ApplicationInfo ai = c.getPackageManager().getApplicationInfo(pkg, 0);
+                addFile(out, new File(ai.sourceDir), "apks/" + pkg + "/base.apk");
+                if (ai.splitSourceDirs != null) {
+                    for (String split : ai.splitSourceDirs) addFile(out, new File(split), "apks/" + pkg + "/" + new File(split).getName());
+                }
+            } catch (PackageManager.NameNotFoundException | IOException | RuntimeException e) {
+                Report.error("apk export " + pkg, e);
+            }
+        }
+    }
+
+    /** The preinstalled apps that may show or pass on vehicle data. Large ones are skipped to keep the report small. */
+    static List<String> vehiclePackages(Context c) {
+        List<String> found = new ArrayList<>();
+        PackageManager pm = c.getPackageManager();
+        for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+            if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0 || found.size() >= MAX_VEHICLE_APPS) continue;
+            if (ai.packageName.startsWith("com.android.") || ai.packageName.startsWith("com.google.")) continue;
+            if (!VEHICLE_APP.matcher((ai.packageName + " " + ai.loadLabel(pm)).toLowerCase(Locale.ROOT)).find()) continue;
+            if (ai.sourceDir != null && new File(ai.sourceDir).length() <= MAX_VEHICLE_APK) found.add(ai.packageName);
+        }
+        return found;
+    }
+
+    private static void addFile(ZipOutputStream out, File file, String name) throws IOException {
+        out.putNextEntry(new ZipEntry(name));
+        try (InputStream in = new FileInputStream(file)) {
+            copy(in, out);
+        }
+        out.closeEntry();
+    }
+
+    /** Copies to Downloads and to any USB location reachable without a file picker. Returns where it landed. */
+    static List<String> saveEverywhere(Context c, File zip) {
+        List<String> saved = new ArrayList<>();
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, zip.getName());
+            values.put(MediaStore.Downloads.MIME_TYPE, "application/zip");
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri uri = c.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri != null) {
+                try {
+                    copyToUri(c, zip, uri);
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    c.getContentResolver().update(uri, done, null, null);
+                    saved.add("Download folder on the unit");
+                } catch (Throwable t) {
+                    c.getContentResolver().delete(uri, null, null);
+                    throw t;
+                }
+            }
+        } catch (Throwable t) {
+            Report.error("save to downloads", t);
+        }
+        try {
+            File[] appDirs = c.getExternalFilesDirs(null);
+            for (int i = 1; i < appDirs.length; i++) {
+                if (appDirs[i] != null && copyToFile(zip, new File(appDirs[i], zip.getName()))) saved.add(appDirs[i].getPath());
+            }
+        } catch (Throwable t) {
+            Report.error("save to app folders", t);
+        }
+        try {
+            if (Perms.allFiles()) {
+                for (StorageVolume v : c.getSystemService(StorageManager.class).getStorageVolumes()) {
+                    File dir = v.getDirectory();
+                    if (v.isRemovable() && dir != null && copyToFile(zip, new File(dir, zip.getName()))) saved.add(dir.getPath());
+                }
+            }
+        } catch (Throwable t) {
+            Report.error("save to removable storage", t);
+        }
+        return saved;
+    }
+
+    /** Copies and checks the size, so a stick that silently fails a write is not reported as saved. */
+    static void copyToUri(Context c, File zip, Uri uri) throws IOException {
+        long written;
+        try (InputStream in = new FileInputStream(zip); OutputStream out = open(c, uri)) {
+            if (out == null) throw new IOException("Could not open " + uri);
+            written = copy(in, out);
+        }
+        if (written != zip.length()) throw new IOException("Only " + written + " of " + zip.length() + " bytes were written");
+    }
+
+    private static OutputStream open(Context c, Uri uri) throws IOException {
+        try {
+            return c.getContentResolver().openOutputStream(uri, "wt");
+        } catch (IllegalArgumentException | IOException e) {
+            // Some storage providers do not know "wt"; a new file needs no truncation anyway.
+            return c.getContentResolver().openOutputStream(uri);
+        }
+    }
+
+    private static boolean copyToFile(File zip, File target) {
+        try (InputStream in = new FileInputStream(zip); OutputStream out = new FileOutputStream(target)) {
+            copy(in, out);
+        } catch (IOException e) {
+            Report.error("save to " + target, e);
+            target.delete();
+            return false;
+        }
+        if (target.length() == zip.length()) return true;
+        target.delete();
+        return false;
+    }
+
+    private static long copy(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[65536];
+        long total = 0;
+        int n;
+        while ((n = in.read(buffer)) > 0) {
+            out.write(buffer, 0, n);
+            total += n;
+        }
+        return total;
+    }
+}

@@ -1,0 +1,1047 @@
+package app.carprobe.dynavin;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/** The guided test. Every step can be skipped, and answers are saved as soon as they are tapped. */
+public final class MainActivity extends Activity {
+    private static final int BG = 0xFF0D0F12;
+    private static final int PANEL = 0xFF181C21;
+    private static final int RAISED = 0xFF2A313A;
+    private static final int TEXT = 0xFFF4F5F6;
+    private static final int DIM = 0xFFB4BBC4;
+    private static final int AMBER = 0xFFFFB347;
+    private static final int ON_AMBER = 0xFF1D1305;
+    private static final int GOOD = 0xFF7BD88F;
+
+    private static final int REQUEST_PERMISSIONS = 1;
+    private static final int REQUEST_SAVE = 2;
+    private static final Pattern RADIO_APP = Pattern.compile("radio|tuner|\\bdab|\\bfm\\b");
+    private static final Pattern HUD_APP = Pattern.compile("\\bhud\\b");
+    private static final Pattern PHONE_APP = Pattern.compile("zlink|z-link|qlink|q-link|carlink|carplay|autokit|zjinnova");
+
+    private static final String[] TITLES = {
+            "Get ready", "Pick the apps", "Scan the system", "Watch the radio", "Test radio control",
+            "Test the buttons", "Test the phones", "Test a call", "Test opening by itself", "Test a fresh start", "Test the info display",
+            "Record a drive", "Save the report",
+    };
+    private static final int STEP_SCAN = 2;
+    private static final int STEP_LAST = TITLES.length - 1;
+
+    private static volatile boolean scanning;
+    private static volatile String scanProgress = "";
+    private static volatile boolean browsed;
+    private static volatile String exportStatus = "";
+    private static volatile boolean exporting;
+    private boolean launchArmed;
+    private static volatile String wakeTarget;
+    /** The section (app preference key) that wakeTarget was tried in. */
+    private static volatile String wakeSection;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private SharedPreferences prefs;
+    private LinearLayout content;
+    private ScrollView scroll;
+    private TextView stepLabel;
+    private TextView titleView;
+    private TextView recordingLabel;
+    private Button back;
+    private Button next;
+    private TextView liveKey;
+    private TextView liveSession;
+    private TextView liveScan;
+    private TextView liveExport;
+    private TextView liveHome;
+    private TextView liveDrive;
+    private String lastKey = "Nothing pressed yet";
+    private int step;
+
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            refreshLive();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = Prefs.get(this);
+        step = savedStep();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setContentView(buildShell());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        render();
+        handler.post(tick);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        RecorderService service = RecorderService.instance;
+        if (service != null && service.cancelLaunch()) {
+            Toast.makeText(this, "Background test cancelled: you came back before it ran", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        RecorderService service = RecorderService.instance;
+        String pkg = prefs.getString(Prefs.PHONE_APP, null);
+        if (launchArmed && service != null && pkg != null && !isChangingConfigurations()) {
+            launchArmed = false;
+            service.launchLater(pkg, 8000);
+        }
+        super.onStop();
+    }
+
+    @Override
+    protected void onPause() {
+        handler.removeCallbacks(tick);
+        super.onPause();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        render();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            InputDevice device = e.getDevice();
+            lastKey = KeyEvent.keyCodeToString(e.getKeyCode()) + "  (scan code " + e.getScanCode() + ", from "
+                    + (device == null ? "unknown" : device.getName()) + ")";
+            Report.event("KEY", lastKey);
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    private View buildShell() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setPadding(dp(28), dp(18), dp(28), dp(16));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        stepLabel = text("", 16, DIM);
+        titleView = text("", 30, TEXT);
+        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titles.addView(stepLabel);
+        titles.addView(titleView);
+        header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        recordingLabel = text("", 16, DIM);
+        header.addView(recordingLabel);
+        root.addView(header);
+
+        scroll = new ScrollView(this);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(0, dp(12), 0, dp(12));
+        scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        LinearLayout footer = new LinearLayout(this);
+        back = button("Back", false, v -> goTo(step - 1));
+        next = button("Next", true, v -> goTo(step + 1));
+        footer.addView(back, new LinearLayout.LayoutParams(dp(180), dp(68)));
+        footer.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        footer.addView(next, new LinearLayout.LayoutParams(dp(240), dp(68)));
+        root.addView(footer);
+        return root;
+    }
+
+    /** Resumes by step name, so an update that inserts steps does not land on the wrong screen. */
+    private int savedStep() {
+        String name = prefs.getString(Prefs.STEP_NAME, null);
+        for (int i = 0; name != null && i < TITLES.length; i++) if (TITLES[i].equals(name)) return i;
+        return Math.max(0, Math.min(prefs.getInt(Prefs.STEP, 0), STEP_LAST));
+    }
+
+    private void goTo(int target) {
+        step = Math.max(0, Math.min(target, STEP_LAST));
+        prefs.edit().putInt(Prefs.STEP, step).putString(Prefs.STEP_NAME, TITLES[step]).apply();
+        Report.event("MARK", "step " + (step + 1) + ": " + TITLES[step]);
+        render();
+        scroll.scrollTo(0, 0);
+    }
+
+    private void render() {
+        liveKey = null;
+        liveSession = null;
+        liveScan = null;
+        liveExport = null;
+        liveHome = null;
+        liveDrive = null;
+        content.removeAllViews();
+        stepLabel.setText("Step " + (step + 1) + " of " + TITLES.length);
+        titleView.setText(TITLES[step]);
+        back.setVisibility(step == 0 ? View.INVISIBLE : View.VISIBLE);
+        next.setVisibility(step == STEP_LAST ? View.INVISIBLE : View.VISIBLE);
+        if (step >= STEP_SCAN && step < STEP_LAST && RecorderService.instance == null) startRecording();
+        switch (step) {
+            case 0: stepReady(); break;
+            case 1: stepApps(); break;
+            case 2: stepScan(); break;
+            case 3: stepRadio(); break;
+            case 4: stepControl(); break;
+            case 5: stepButtons(); break;
+            case 6: stepPhones(); break;
+            case 7: stepCall(); break;
+            case 8: stepAutoOpen(); break;
+            case 9: stepFreshStart(); break;
+            case 10: stepCluster(); break;
+            case 11: stepDrive(); break;
+            default: stepSave(); break;
+        }
+        refreshLive();
+    }
+
+    private void startRecording() {
+        prefs.edit().putBoolean(Prefs.RECORDING, true).apply();
+        try {
+            RecorderService.start(this, RecorderService.WHY_USER);
+        } catch (Throwable t) {
+            Report.error("start recording", t);
+        }
+    }
+
+    private void refreshLive() {
+        boolean recording = RecorderService.instance != null;
+        recordingLabel.setText(Report.driving() ? "● Drive mode · numbers only" : recording ? "● Recording · " + Report.eventCount() + " events" : "Not recording");
+        recordingLabel.setTextColor(recording ? GOOD : DIM);
+        if (liveKey != null) liveKey.setText(lastKey);
+        if (liveScan != null) {
+            boolean done = prefs.getBoolean(Prefs.SCAN_DONE, false);
+            liveScan.setText(scanning ? scanProgress + "…" : done ? "Scan finished. Tap Next." : "Not started");
+        }
+        if (liveExport != null) liveExport.setText(exportStatus);
+        if (liveSession != null) liveSession.setText(sessionText());
+        if (liveDrive != null) liveDrive.setText(driveText());
+        if (liveHome != null) liveHome.setText(homeText());
+    }
+
+    private String sessionText() {
+        RecorderService service = RecorderService.instance;
+        if (service == null) return "Recording has not started";
+        if (!Perms.notificationAccess(this)) return "Radio status unavailable: notification access is missing (step 1)";
+        String pkg = service.sessionSummary(prefs.getString(Prefs.RADIO_APP, null));
+        if (pkg != null) return "Radio media session found: " + pkg;
+        return "The radio app has no media session. Start the radio and come back. Other sessions: " + service.otherSessions();
+    }
+
+    // Steps
+
+    private void stepReady() {
+        note("Car Probe version " + version());
+        body("Park the car and leave the ignition on. This takes about 40 minutes plus an optional drive, and you can skip any step.");
+        body("Car Probe only observes. It sends radio commands and opens apps only when you tap a test button. "
+                + "It has no internet permission, and it records app names, connection events, station names and your phones' "
+                + "Bluetooth names. Bluetooth addresses are shortened, and message and notification texts are not recorded. "
+                + "The optional drive test records when and how fast you drove and how far, but not where.");
+        heading("Allow access");
+        permission("Bluetooth, phone status and notifications", Perms.bluetooth(this) && Perms.phoneState(this) && Perms.notifications(this), v ->
+                requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.READ_PHONE_STATE,
+                        Manifest.permission.POST_NOTIFICATIONS}, REQUEST_PERMISSIONS));
+        permission("Notification access (reads the radio status)", Perms.notificationAccess(this), v -> openNotificationAccess());
+        permission("Usage access (sees which app is in front)", Perms.usageAccess(this), v -> open(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
+        note("If Android says Restricted setting, tap OK and come back here. Then tap the button below, open the ⋮ menu at "
+                + "the top right, choose Allow restricted settings, and try again. The menu entry may appear only after "
+                + "Android has shown that message once.");
+        add(button("Open Car Probe app info", false, v -> open(appSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS))), dp(64));
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "unknown";
+        }
+    }
+
+    private void stepApps() {
+        detectApps();
+        body("Check that these are the right apps. Tap one to change it.");
+        heading("Radio app");
+        add(button(appLabel(Prefs.RADIO_APP), false, v -> chooseApp(Prefs.RADIO_APP, "Which app is the radio?")), dp(68));
+        heading("Phone app for Android Auto and CarPlay");
+        add(button(appLabel(Prefs.PHONE_APP), false, v -> chooseApp(Prefs.PHONE_APP, "Which app connects your phone?")), dp(68));
+        heading("Dynavin home screen");
+        add(button(homeLabel(), false, v -> chooseHome()), dp(68));
+    }
+
+    private void stepScan() {
+        body("This reads the unit's settings and installed apps. It can take a few minutes, and it changes nothing.");
+        add(button("Run the scan", true, v -> startScan()), dp(72));
+        liveScan = status();
+        if (!scanning && !prefs.getBoolean(Prefs.SCAN_DONE, false)) startScan();
+    }
+
+    private void startScan() {
+        if (scanning) return;
+        scanning = true;
+        scanProgress = "Starting";
+        new Thread(() -> {
+            Scan.run(getApplicationContext(), progress -> scanProgress = progress);
+            Report.flush();
+            prefs.edit().putBoolean(Prefs.SCAN_DONE, true).apply();
+            RecorderService service = RecorderService.instance;
+            if (service != null) service.reloadVendorReceivers();
+            scanning = false;
+        }, "scan").start();
+    }
+
+    private void stepRadio() {
+        body("1. Tap Open the radio and make sure a station is playing.\n"
+                + "2. Tap three different presets, waiting about 10 seconds on each.\n"
+                + "3. Return here through the app list, or pull down the notification and tap Car Probe.");
+        add(button("Open the radio", true, v -> { mark("radio watch started"); openApp(Prefs.RADIO_APP); }), dp(72));
+        answer("radio_background", "Back here, is the radio still playing?", "Yes", "No");
+        answer("radio_band", "What were you listening to?", "DAB+", "FM", "Both");
+    }
+
+    private void stepControl() {
+        if (!browsed) {
+            browsed = true;
+            MediaBrowse.run(this, () -> Report.event("MEDIA", "station list scan finished"));
+        }
+        body("Leave the radio playing. Tap each test and listen, then say whether the station changed.");
+        liveSession = status();
+        control("session_next", "Next station (app command)");
+        control("session_prev", "Previous station (app command)");
+        control("key_next", "Next station (media key)");
+        control("key_prev", "Previous station (media key)");
+        control("direct", "Jump straight to another station");
+    }
+
+    private void control(String id, String label) {
+        add(button(label, false, v -> {
+            RecorderService service = RecorderService.instance;
+            String result = service == null ? "Recording has not started"
+                    : service.runTransport(id, prefs.getString(Prefs.RADIO_APP, null));
+            Report.event("TEST", id + ": " + result);
+            Toast.makeText(this, result, Toast.LENGTH_SHORT).show();
+        }), dp(64));
+        answer("control_" + id, "Did the station change?", "Yes", "No", "Not sent");
+    }
+
+    private void stepButtons() {
+        body("Press Vol+, Vol−, the extra button and Home, one at a time. Come back here after any button that leaves this screen.");
+        heading("Last button seen here");
+        liveKey = status();
+        answer("button_home", "What did the Home button open?", "New home app", "Dynavin home", "Something else");
+        answer("button_extra", "Did the extra button open the phone app?", "Yes", "No");
+    }
+
+    private void stepPhones() {
+        body("Run these one at a time. Start with both phones' Bluetooth and Wi-Fi off, then turn on only the phones each test needs.");
+        phoneTest("android", "Android phone only");
+        phoneTest("iphone", "iPhone only");
+        heading("Both phones");
+        phoneMarks("both", "both phones");
+        answer("phone_both_app", "What did the phone app do?", "Picked one itself", "Showed a list", "Nothing");
+        answer("phone_both_winner", "Which phone ended up connected?", "Android", "iPhone", "Neither");
+        answer("phone_radio_return", "After a phone disconnected, did the radio come back by itself?", "Yes", "No");
+    }
+
+    private void phoneTest(String id, String title) {
+        heading(title);
+        phoneMarks(id, title);
+        answer("phone_" + id + "_connect", "Did it connect by itself?", "Yes", "No");
+        answer("phone_" + id + "_open", "Did the phone app open by itself?", "Yes", "No");
+    }
+
+    private void phoneMarks(String id, String title) {
+        LinearLayout row = row();
+        row.addView(button("Start test", true, v -> snapshot(title + " started")), weighted());
+        row.addView(button("Test finished", false, v -> snapshot(title + " finished")), weighted());
+        add(row, dp(68));
+    }
+
+    private void stepCall() {
+        body("This shows whether a new phone app could take over calls, including the answer button on the steering wheel. "
+                + "You need both phones: the Pixel takes the call, the iPhone makes it.");
+        heading("Call over Bluetooth only");
+        body("1. Turn off the iPhone's Bluetooth. Turn off the Pixel's Wi-Fi so Android Auto does not start, and wait until "
+                + "the Dynavin shows the Pixel connected by Bluetooth.\n2. Tap Start test.\n3. Call the Pixel from the iPhone.\n"
+                + "4. Let it ring for 10 seconds, then press the answer button on the steering wheel.\n"
+                + "5. Talk for about 10 seconds, then end the call with the steering wheel.\n6. Come back here and tap Test finished.");
+        phoneMarks("call_bt", "Bluetooth call");
+        answer("call_ring_screen", "What appeared when it rang?", "Full call screen", "Small pop-up", "Nothing");
+        answer("call_swc_answer", "Did the steering wheel button answer it?", "Yes", "No");
+        answer("call_swc_hangup", "Did the steering wheel end it?", "Yes", "No");
+        answer("call_audio", "Where did you hear the caller?", "Car speakers", "Phone");
+        heading("Same call with Android Auto");
+        note("Turn the Pixel's Wi-Fi back on, wait for Android Auto, and repeat the call. This is the comparison.");
+        phoneMarks("call_aa", "Android Auto call");
+        answer("call_aa_swc_answer", "Did the steering wheel button answer it?", "Yes", "No");
+    }
+
+    private void stepAutoOpen() {
+        body("This checks whether an app in the background may open the phone app, which auto-open depends on.\n"
+                + "1. Disconnect both phones (Bluetooth off), so nothing else opens the phone app.\n2. Tap the button, then press Home.\n"
+                + "3. 8 seconds after this screen is gone, Car Probe tries to open the phone app. Stay on the home screen and watch.\n"
+                + "If you come back to Car Probe before that, the attempt is cancelled and you can try again.");
+        add(button("Arm the test, then press Home", true, v -> {
+            if (RecorderService.instance == null || prefs.getString(Prefs.PHONE_APP, null) == null) {
+                Toast.makeText(this, "Pick the phone app in step 2 first", Toast.LENGTH_LONG).show();
+                return;
+            }
+            launchArmed = true;
+            mark("background launch armed");
+            Toast.makeText(this, "Armed. Press Home now", Toast.LENGTH_LONG).show();
+        }), dp(72));
+        answer("auto_open", "Did the phone app open by itself?", "Yes", "No", "Cancelled");
+    }
+
+    private void stepFreshStart() {
+        body("1. Leave the radio playing, tap Ignition goes off now, and turn the ignition off.\n"
+                + "2. Wait until the screen has been off for 2 minutes.\n3. Start the car and touch nothing for 1 minute.\n"
+                + "4. Come back here, tap Back on, and answer below.");
+        LinearLayout row = row();
+        row.addView(button("Ignition goes off now", true, v -> snapshot("ignition off")), weighted());
+        row.addView(button("Back on", false, v -> snapshot("ignition back on")), weighted());
+        add(row, dp(68));
+        note("Full restarts recorded so far: " + prefs.getInt(Prefs.BOOTS, 0) + ". Time since the unit last started: "
+                + android.os.SystemClock.elapsedRealtime() / 60_000 + " min (if this is large after the test, the unit only slept).");
+        answer("start_radio", "Was the radio playing by itself after starting?", "Yes", "No");
+        answer("start_screen", "What was on screen first?", "Home screen", "Radio", "Phone app", "Other");
+    }
+
+    private void stepCluster() {
+        body("This finds out what keeps the radio and directions showing on the display behind the steering wheel. "
+                + "For directions, connect the Android phone and start a Google Maps route in Android Auto first. "
+                + "After each change, look at the display for about 30 seconds before you answer.");
+        liveHome = status();
+
+        heading("1. With the Dynavin home screen");
+        note("Tap Choose home app and pick the Dynavin home screen if it is not the default, then press Home and come back here.");
+        add(button("Choose home app", false, v -> openHomeSettings()), dp(64));
+        clusterMark("dynavin", "Dynavin home");
+        answer("cluster_dynavin_radio", "Does the display show the radio station?", "Yes", "No", "Not tested");
+        answer("cluster_dynavin_nav", "Does it show directions?", "Yes", "No", "Not tested");
+
+        heading("2. With your other home app");
+        note("Tap Choose home app and pick your other home app, then press Home and come back here.");
+        add(button("Choose home app", false, v -> openHomeSettings()), dp(64));
+        clusterMark("other", "Other home");
+        answer("cluster_other_radio", "Does the display show the radio station?", "Yes", "No", "Not tested");
+        answer("cluster_other_nav", "Does it show directions?", "Yes", "No", "Not tested");
+        answer("cluster_other_when", "When did the info disappear?", "At once", "After a while", "After a restart", "It stayed");
+
+        heading("3. Open the Dynavin home screen once");
+        note("Keep your other home app as the default. Tap the button, wait 10 seconds, press Home to return to your other home app, "
+                + "then come back here.");
+        add(button("Open the Dynavin home screen", true, v -> { mark("open vendor home once"); openVendorHome(); }), dp(68));
+        answer("cluster_after_open", "Did the info come back?", "Both came back and stayed", "Came back, then went", "Radio only", "Directions only", "No");
+
+        heading("4. Wake its background parts");
+        note("Only if the info is still missing. Each button shows the app's background services first; pick one at a time. "
+                + "After each pick, wait 30 seconds and look at the display, then disconnect. Try all the connections first. "
+                + "A start command cannot be undone here, so use those last. Once one brings the info back, stop there. "
+                + "If one causes trouble, restart the unit.");
+        wakeButton("Connect to a background service", Prefs.HOME_APP, true);
+        wakeButton("Send a service a start command", Prefs.HOME_APP, false);
+        disconnectButton();
+        outcome("cluster_home_wake", Prefs.HOME_APP);
+
+        heading("5. Try the HUD app (and others)");
+        note("Only if the info is still missing. Pick HUD first; if that does not help, repeat with Vehicle, then CanLog. "
+                + "For each: open it once, press Home, wait 30 seconds and check the display; then try connecting, and use a start command last.");
+        add(button("App to try: " + appLabel(Prefs.WAKE_APP), false, v -> chooseApp(Prefs.WAKE_APP, "Which app should be tried?")), dp(68));
+        add(button("Open it once", true, v -> { mark("open wake app " + prefs.getString(Prefs.WAKE_APP, "none")); openApp(Prefs.WAKE_APP); }), dp(64));
+        wakeButton("Connect to a background service", Prefs.WAKE_APP, true);
+        wakeButton("Send a service a start command", Prefs.WAKE_APP, false);
+        disconnectButton();
+        outcome("cluster_wake", Prefs.WAKE_APP);
+        note("Also look inside the HUD and Vehicle apps for a setting about the instrument display or navigation arrows, "
+                + "and note what you find.");
+
+        heading("6. Finish");
+        note("Tap Disconnect from services, then Choose home app and pick the home app you want to keep using for now.");
+        add(button("Choose home app", false, v -> openHomeSettings()), dp(64));
+    }
+
+    private void clusterMark(String id, String title) {
+        add(button("Record the state now", true, v -> {
+            record("info display: " + title, () -> Scan.homeState(getApplicationContext()) + Scan.connections(getApplicationContext()));
+        }), dp(64));
+    }
+
+    /** Lists the services before anything is sent, so every wake-up is a deliberate, single choice. */
+    private void wakeButton(String label, String key, boolean bind) {
+        add(button(label, false, v -> {
+            RecorderService service = RecorderService.instance;
+            String pkg = prefs.getString(key, null);
+            if (service == null || pkg == null) {
+                Toast.makeText(this, service == null ? "Recording has not started" : "Pick the app first", Toast.LENGTH_LONG).show();
+                return;
+            }
+            List<ComponentName> services = service.reachableServices(pkg);
+            if (services.isEmpty()) {
+                Report.event("TEST", "no reachable services in " + pkg);
+                Toast.makeText(this, "This app has no services Car Probe may contact", Toast.LENGTH_LONG).show();
+                return;
+            }
+            String[] names = new String[services.size()];
+            for (int i = 0; i < names.length; i++) names[i] = services.get(i).getShortClassName();
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle((bind ? "Connect to" : "Start") + " which service? (" + pkg + ")")
+                    .setItems(names, (d, which) -> {
+                        ComponentName chosen = services.get(which);
+                        wakeTarget = chosen.flattenToShortString() + (bind ? " (connected)" : " (started)");
+                        wakeSection = key;
+                        String result = service.wake(Collections.singletonList(chosen), bind);
+                        Report.event("TEST", "wake " + wakeTarget + ": " + result);
+                        Toast.makeText(this, result + ". Watch the display for 30 seconds.", Toast.LENGTH_LONG).show();
+                        render();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        }), dp(64));
+    }
+
+    private void disconnectButton() {
+        String started = RecorderService.startedServices();
+        if (!started.isEmpty()) note("Sent a start command, may still be running: " + started);
+        add(button("Disconnect from services", false, v -> {
+            RecorderService service = RecorderService.instance;
+            if (service != null) service.releaseServices();
+            wakeTarget = null;
+            wakeSection = null;
+            Toast.makeText(this, "Disconnected. Started services are left alone.", Toast.LENGTH_SHORT).show();
+            render();
+        }), dp(64));
+    }
+
+    /** One answer per tried service, shown only in the section where it was tried. */
+    private void outcome(String prefix, String key) {
+        String target = wakeTarget;
+        if (target == null || !key.equals(wakeSection)) return;
+        note("Last tried: " + target);
+        answer(prefix + "_" + target.replaceAll("[^A-Za-z0-9.]+", "_"), "After this one, what is on the display?",
+                "Radio and directions", "Radio only", "Directions only", "Nothing");
+    }
+
+    private String homeText() {
+        ResolveInfo current = getPackageManager().resolveActivity(homeIntent(), PackageManager.MATCH_DEFAULT_ONLY);
+        String now = current == null || current.activityInfo == null ? "none" : current.activityInfo.packageName;
+        if ("android".equals(now)) now = "not set (Android asks each time)";
+        String vendor = prefs.getString(Prefs.HOME_APP, null);
+        return "Default home app now: " + now + (vendor != null && vendor.equals(now) ? "  (Dynavin)" : "");
+    }
+
+    private void stepDrive() {
+        body("Optional. This compares GPS speed with the numbers the unit makes available, to find out whether a new home screen "
+                + "could show speed, consumption or other trip data.");
+        note("It records when and how fast you drove and how far. It does not record your position. During the drive Car Probe "
+                + "records only numbers, app names and its own notes, and tries to remove anything that looks like a place.");
+
+        heading("1. While parked: look at the unit's own apps");
+        note("Open Vehicle and OBD and photograph any values they show. Don't change settings or clear faults.");
+        answer("drive_vehicle_app", "What does Vehicle show?", "Speed or consumption", "Other values", "No values", "Not checked");
+        answer("drive_obd_app", "What does OBD show?", "Asks for an adapter", "Values", "Something else", "Not checked");
+
+        heading("2. While parked: start");
+        if (!prefs.getBoolean(Prefs.SCAN_DONE, false)) {
+            note("Run the scan in step 3 first. This version looks for vehicle data too, so it needs a new scan.");
+        }
+        permission("Location (choose Precise and While using the app)", Perms.location(this), v ->
+                requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
+                        REQUEST_PERMISSIONS));
+        note("If Allow does nothing: step 1, Open Car Probe app info, Permissions, Location.");
+        if (Drive.hasGps(this) && !Drive.gpsOn(this)) {
+            add(button("Location is off. Open its settings", false, v -> open(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))), dp(64));
+        }
+        answer("drive_screen", "What will stay on screen during the drive?", "Radio or home", "Vehicle", "Android Auto");
+        add(button("Start recording the drive", true, v -> startDrive()), dp(72));
+        liveDrive = status();
+        body("Before you set off, open the app you chose above. Then leave the screen alone until you have parked. Drive for about "
+                + "15 minutes, ideally with some stops and different speeds. Recording stops by itself after 2 hours.");
+
+        heading("3. When parked again, before switching off");
+        note("Photograph the trip figures behind the steering wheel (distance, average speed and average consumption), then tap the button.");
+        add(button("I'm parked: finish the drive", true, v -> finishDrive()), dp(72));
+        note("If the unit restarted on the way, tap it too. If Vehicle shows live values, a second drive with Vehicle on screen is "
+                + "useful, because some units only send values while that app is open.");
+    }
+
+    private void startDrive() {
+        RecorderService service = RecorderService.instance;
+        String problem;
+        if (service == null) problem = "Recording has not started. Try again in a moment";
+        else if (scanning || !prefs.getBoolean(Prefs.SCAN_DONE, false)) problem = "Finish the scan in step 3 first";
+        else if (exporting) problem = "Wait until the report is saved";
+        else if (Report.driving() && !service.driveRunning()) problem = "Finish the earlier drive first, using the button below";
+        else problem = service.startDrive(prefs.getString("answer_drive_screen", "not answered"));
+        Toast.makeText(this, problem == null ? "Recording the drive" : problem, Toast.LENGTH_LONG).show();
+        render();
+    }
+
+    private void finishDrive() {
+        RecorderService service = RecorderService.instance;
+        if (service != null && service.driveMoving()) {
+            Toast.makeText(this, "Finish this when the car is parked", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!Report.driving()) {
+            Toast.makeText(this, "No drive is being recorded", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (service != null) service.endDrive("parked");
+        Report.event("DRIVE", "user is parked");
+        prefs.edit().putBoolean(Prefs.DRIVE_OPEN, false).commit();
+        Report.setDriving(false);
+        render();
+    }
+
+    private String driveText() {
+        RecorderService service = RecorderService.instance;
+        boolean running = service != null && service.driveRunning();
+        if (Report.driving() && !running && Drive.status.isEmpty()) {
+            return "The drive was interrupted, probably by a restart. When parked, tap I'm parked below. What was recorded is kept.";
+        }
+        if (Report.driving() && !running) return Drive.status + " When parked, tap I'm parked below.";
+        return Drive.status.isEmpty() ? "No drive recorded since Car Probe started" : Drive.status;
+    }
+
+    private void stepSave() {
+        body("Plug in a USB stick and tap Save. When the file picker opens, choose the USB stick. A copy also goes to the unit's Download folder.");
+        CheckBox apks = new CheckBox(this);
+        apks.setText("Also include the radio, phone, home and vehicle app files (larger, helps if their controls need closer study)");
+        apks.setTextColor(TEXT);
+        apks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        add(apks, ViewGroup.LayoutParams.WRAP_CONTENT);
+        add(button("Save the report", true, v -> export(apks.isChecked())), dp(72));
+        liveExport = status();
+        add(button("Choose the USB stick again", false, v -> {
+            File zip = lastExport();
+            if (zip == null) Toast.makeText(this, "Tap Save the report first", Toast.LENGTH_LONG).show();
+            else pickUsbTarget(zip);
+        }), dp(64));
+        add(button("Allow direct saving to USB", false, v -> open(appSettings(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION))), dp(64));
+        note("Use this if the file picker does not open or does not show the stick, then tap Save again. "
+                + "Last resort: open the file manager, go to the Download folder and copy the dynavin-probe-report file to the stick.");
+        add(button("Stop recording", false, v -> {
+            prefs.edit().putBoolean(Prefs.RECORDING, false).apply();
+            stopService(new Intent(this, RecorderService.class));
+            render();
+        }), dp(64));
+    }
+
+    private void export(boolean includeApks) {
+        if (exporting) {
+            Toast.makeText(this, "Already saving, please wait", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (scanning) {
+            exportStatus = "The scan from step 3 is still running. Wait until it finishes, then tap Save again.";
+            return;
+        }
+        if (Report.driving()) {
+            exportStatus = "A drive is still open. When parked, go Back to Record a drive and tap I'm parked, then save.";
+            return;
+        }
+        exporting = true;
+        exportStatus = "Building the report…";
+        new Thread(() -> {
+            try {
+                File zip = Exporter.build(getApplicationContext(), includeApks);
+                prefs.edit().putString(Prefs.LAST_EXPORT, zip.getPath()).apply();
+                List<String> saved = Exporter.saveEverywhere(getApplicationContext(), zip);
+                exportStatus = "Report built (" + zip.length() / 1024 + " KB). "
+                        + (saved.isEmpty() ? "" : "Copies saved to: " + String.join(", ", saved) + ". ")
+                        + "Now choose the USB stick." + health();
+                runOnUiThread(() -> pickUsbTarget(zip));
+            } catch (Throwable t) {
+                Report.error("export", t);
+                exportStatus = "Saving failed: " + t + health();
+            } finally {
+                exporting = false;
+            }
+        }, "export").start();
+    }
+
+    private static String health() {
+        String s = "";
+        if (Report.writeFailures() > 0) s += "\nWarning: " + Report.writeFailures() + " report writes failed; the unit may be low on storage.";
+        if (Report.droppedCount() > 0) s += "\nNote: " + Report.droppedCount() + " background events were left out because the timeline is full.";
+        return s;
+    }
+
+    private File lastExport() {
+        String path = prefs.getString(Prefs.LAST_EXPORT, null);
+        File zip = path == null ? null : new File(path);
+        return zip != null && zip.isFile() ? zip : null;
+    }
+
+    private void pickUsbTarget(File zip) {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip").putExtra(Intent.EXTRA_TITLE, zip.getName());
+        try {
+            startActivityForResult(intent, REQUEST_SAVE);
+        } catch (RuntimeException e) {
+            Report.error("file picker", e);
+            exportStatus += "\nThis unit's file picker did not open. Tap Allow direct saving to USB, then Save again, "
+                    + "or copy the report from the Download folder with the file manager.";
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != REQUEST_SAVE) return;
+        File zip = lastExport();
+        if (result != RESULT_OK || data == null || data.getData() == null) {
+            exportStatus = "No location chosen. Tap Choose the USB stick again to retry.";
+            return;
+        }
+        if (zip == null) {
+            exportStatus = "The report file is gone. Tap Save the report again.";
+            return;
+        }
+        Uri target = data.getData();
+        exportStatus = "Writing to the chosen location…";
+        new Thread(() -> {
+            try {
+                Exporter.copyToUri(getApplicationContext(), zip, target);
+                exportStatus = "Saved to the location you chose: " + zip.getName() + " (" + zip.length() / 1024 + " KB). Done.";
+                Report.event("MARK", "report saved to picked location");
+            } catch (Throwable t) {
+                Report.error("save to picked location", t);
+                exportStatus = "Could not write there: " + t.getMessage()
+                        + "\nTap Choose the USB stick again, or use Allow direct saving to USB, or copy the file from the Download folder.";
+            }
+        }, "save").start();
+    }
+
+    // Actions
+
+    private void mark(String what) {
+        Report.event("MARK", what);
+    }
+
+    private void snapshot(String what) {
+        record(what, () -> Scan.connections(getApplicationContext()) + "== Calls ==\n" + Scan.calls(getApplicationContext()));
+    }
+
+    private interface Capture {
+        String run();
+    }
+
+    /** Captures the state right now, and only says so once it is written, so the user does not change things too early. */
+    private void record(String what, Capture capture) {
+        mark(what);
+        Toast.makeText(this, "Recording: " + what + "…", Toast.LENGTH_SHORT).show();
+        String header = "\n===== " + what + " at " + new java.util.Date() + " up=" + android.os.SystemClock.elapsedRealtime() / 1000 + "s =====\n";
+        new Thread(() -> {
+            String body;
+            try {
+                body = capture.run();
+            } catch (Throwable t) {
+                body = "capture failed: " + t + "\n";
+            }
+            Report.append("snapshots.txt", header + body);
+            runOnUiThread(() -> Toast.makeText(this, "Recorded: " + what, Toast.LENGTH_SHORT).show());
+        }, "snapshot").start();
+    }
+
+    private void detectApps() {
+        Map<String, String> apps = launchableApps();
+        for (Map.Entry<String, String> app : apps.entrySet()) {
+            String haystack = (app.getKey() + " " + app.getValue()).toLowerCase();
+            if (!prefs.contains(Prefs.RADIO_APP) && RADIO_APP.matcher(haystack).find()) prefs.edit().putString(Prefs.RADIO_APP, app.getKey()).apply();
+            if (!prefs.contains(Prefs.PHONE_APP) && PHONE_APP.matcher(haystack).find()) prefs.edit().putString(Prefs.PHONE_APP, app.getKey()).apply();
+        }
+        if (!prefs.contains(Prefs.WAKE_APP)) {
+            for (Map.Entry<String, String> app : apps.entrySet()) {
+                if (HUD_APP.matcher(app.getValue().toLowerCase()).find()) prefs.edit().putString(Prefs.WAKE_APP, app.getKey()).apply();
+            }
+        }
+        if (!prefs.contains(Prefs.HOME_APP)) {
+            String vendor = vendorHome();
+            if (vendor != null) prefs.edit().putString(Prefs.HOME_APP, vendor).apply();
+        }
+    }
+
+    private Map<String, String> launchableApps() {
+        PackageManager pm = getPackageManager();
+        List<ResolveInfo> found = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_ALL);
+        List<String[]> rows = new ArrayList<>();
+        for (ResolveInfo r : found) rows.add(new String[] {String.valueOf(r.loadLabel(pm)), r.activityInfo.packageName});
+        Collections.sort(rows, (a, b) -> a[0].compareToIgnoreCase(b[0]));
+        Map<String, String> apps = new LinkedHashMap<>();
+        for (String[] row : rows) apps.put(row[1], row[0]);
+        return apps;
+    }
+
+    private static Intent homeIntent() {
+        return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+    }
+
+    /** Home apps other than Android's own placeholders, with system apps first. */
+    private List<ResolveInfo> homeApps() {
+        List<ResolveInfo> found = new ArrayList<>();
+        for (ResolveInfo r : getPackageManager().queryIntentActivities(homeIntent(), PackageManager.MATCH_ALL)) {
+            String pkg = r.activityInfo.packageName;
+            if (pkg.equals(getPackageName()) || pkg.equals("com.android.settings") || pkg.equals("android")) continue;
+            found.add(r);
+        }
+        Collections.sort(found, (a, b) -> Boolean.compare(!isSystem(a), !isSystem(b)));
+        return found;
+    }
+
+    private static boolean isSystem(ResolveInfo r) {
+        return (r.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+    }
+
+    private String vendorHome() {
+        for (ResolveInfo r : homeApps()) if (isSystem(r)) return r.activityInfo.packageName;
+        return null;
+    }
+
+    private String homeLabel() {
+        String pkg = prefs.getString(Prefs.HOME_APP, null);
+        if (pkg == null) return "Not chosen. Tap to pick.";
+        for (ResolveInfo r : homeApps()) {
+            if (r.activityInfo.packageName.equals(pkg)) return r.loadLabel(getPackageManager()) + "  (" + pkg + ")";
+        }
+        return pkg;
+    }
+
+    private void chooseHome() {
+        List<ResolveInfo> homes = homeApps();
+        String[] labels = new String[homes.size()];
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = homes.get(i).loadLabel(getPackageManager()) + "  (" + homes.get(i).activityInfo.packageName + ")";
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle("Which is the Dynavin home screen?")
+                .setItems(labels, (d, which) -> {
+                    String pkg = homes.get(which).activityInfo.packageName;
+                    prefs.edit().putString(Prefs.HOME_APP, pkg).apply();
+                    Report.append("answers.txt", Prefs.HOME_APP + " = " + pkg);
+                    render();
+                }).show();
+    }
+
+    private void openVendorHome() {
+        String pkg = prefs.getString(Prefs.HOME_APP, null);
+        for (ResolveInfo r : homeApps()) {
+            if (!r.activityInfo.packageName.equals(pkg)) continue;
+            open(homeIntent().setComponent(new ComponentName(pkg, r.activityInfo.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
+        Toast.makeText(this, "Pick the Dynavin home screen in step 2 first", Toast.LENGTH_LONG).show();
+    }
+
+    private void openHomeSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+        } catch (RuntimeException e) {
+            open(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+        }
+    }
+
+    private String appLabel(String key) {
+        String pkg = prefs.getString(key, null);
+        if (pkg == null) return "Not chosen. Tap to pick.";
+        String label = launchableApps().get(pkg);
+        return (label == null ? pkg : label) + "  (" + pkg + ")";
+    }
+
+    private void chooseApp(String key, String title) {
+        Map<String, String> apps = launchableApps();
+        String[] packages = apps.keySet().toArray(new String[0]);
+        String[] labels = apps.values().toArray(new String[0]);
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(title).setItems(labels, (d, which) -> {
+            prefs.edit().putString(key, packages[which]).apply();
+            Report.append("answers.txt", key + " = " + packages[which]);
+            render();
+        }).show();
+    }
+
+    private void openApp(String key) {
+        String pkg = prefs.getString(key, null);
+        Intent intent = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
+        if (intent == null) {
+            Toast.makeText(this, "Pick the app in step 2 first", Toast.LENGTH_LONG).show();
+            return;
+        }
+        open(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    private void openNotificationAccess() {
+        Intent detail = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        new ComponentName(this, ProbeNotificationListener.class).flattenToString());
+        try {
+            startActivity(detail);
+        } catch (RuntimeException e) {
+            open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        }
+    }
+
+    private Intent appSettings(String action) {
+        return new Intent(action, Uri.parse("package:" + getPackageName()));
+    }
+
+    private void open(Intent intent) {
+        try {
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            // Missing screens and vendor-locked screens (SecurityException) both end up here.
+            Report.error("open " + intent.getAction() + " " + intent.getComponent(), e);
+            Toast.makeText(this, "This screen is not available on this unit", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    // View helpers
+
+    private void answer(String key, String question, String... options) {
+        TextView label = text(question, 19, TEXT);
+        label.setPadding(0, dp(10), 0, dp(6));
+        content.addView(label);
+        String current = prefs.getString("answer_" + key, null);
+        LinearLayout row = row();
+        for (String option : options) {
+            row.addView(button(option, option.equals(current), v -> {
+                prefs.edit().putString("answer_" + key, option).apply();
+                Report.append("answers.txt", key + " = " + option);
+                Report.event("ANSWER", key + " = " + option);
+                render();
+            }), weighted());
+        }
+        add(row, dp(64));
+    }
+
+    private void permission(String label, boolean granted, View.OnClickListener grant) {
+        LinearLayout row = row();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(text(label, 19, TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (granted) {
+            TextView ok = text("Allowed", 19, GOOD);
+            ok.setPadding(dp(16), 0, dp(16), 0);
+            row.addView(ok);
+        } else {
+            row.addView(button("Allow", true, grant), new LinearLayout.LayoutParams(dp(150), dp(60)));
+        }
+        add(row, dp(68));
+    }
+
+    private void body(String value) {
+        TextView view = text(value, 20, TEXT);
+        view.setLineSpacing(dp(4), 1);
+        add(view, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void note(String value) {
+        add(text(value, 17, DIM), ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void heading(String value) {
+        TextView view = text(value, 22, AMBER);
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setPadding(0, dp(12), 0, 0);
+        add(view, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private TextView status() {
+        TextView view = text("", 20, AMBER);
+        view.setBackground(rounded(PANEL));
+        view.setPadding(dp(16), dp(14), dp(16), dp(14));
+        add(view, ViewGroup.LayoutParams.WRAP_CONTENT);
+        return view;
+    }
+
+    private void add(View view, int height) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height);
+        params.bottomMargin = dp(10);
+        content.addView(view, params);
+    }
+
+    private LinearLayout row() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        return row;
+    }
+
+    private LinearLayout.LayoutParams weighted() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        params.setMarginEnd(dp(10));
+        return params;
+    }
+
+    private TextView text(String value, int sp, int color) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        view.setTextColor(color);
+        return view;
+    }
+
+    private Button button(String label, boolean primary, View.OnClickListener listener) {
+        Button view = new Button(this);
+        view.setText(label);
+        view.setAllCaps(false);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        view.setTextColor(primary ? ON_AMBER : TEXT);
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setBackground(rounded(primary ? AMBER : RAISED));
+        view.setStateListAnimator(null);
+        view.setOnClickListener(listener);
+        return view;
+    }
+
+    private GradientDrawable rounded(int color) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(10));
+        return drawable;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}

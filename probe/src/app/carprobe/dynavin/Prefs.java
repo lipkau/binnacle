@@ -7,7 +7,6 @@ final class Prefs {
     static final String RADIO_APP = "radio_app";
     static final String PHONE_APP = "phone_app";
     static final String HOME_APP = "home_app";
-    static final String WAKE_APP = "wake_app";
     static final String RECORDING = "recording";
     /** Renamed whenever the scan collects more, so an update asks for a new scan. */
     static final String SCAN_DONE = "scan_done_v2";
@@ -18,6 +17,14 @@ final class Prefs {
     static final String LAST_BOOT = "last_boot";
     static final String STEP_NAME = "step_name";
     static final String LAST_EXPORT = "last_export";
+    /** The report the open file picker is saving, so a newer save can't take its place. */
+    static final String SAVE_TARGET = "save_target";
+    /** Scan parts that failed last time, empty if none. */
+    static final String SCAN_PROBLEMS = "scan_problems";
+    /** Sent to the probe server. Lives only here, in the app's private storage, never in a report. */
+    static final String DEVICE_KEY = "device_key";
+    /** The version that last ran, to notice an update and recheck notification access. */
+    static final String SEEN_VERSION = "seen_version";
 
     private Prefs() {}
 

@@ -22,8 +22,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Records one drive: GPS speed next to every number the unit exposes, so the two can be compared afterwards.
- * Positions are used in memory to add up the distance and are never written.
+ * Records one drive: GPS position and speed next to every number the unit exposes, so the two can be compared
+ * afterwards. The owner agreed to recording positions; text from the unit is still left out (see DriveFilter).
  */
 final class Drive {
     static final String FOLDER = "drives";
@@ -33,10 +33,16 @@ final class Drive {
     private static final long POLL_MS = 5000;
     private static final long MIN_INTERVAL_MS = 500;
     private static final long DISTANCE_MS = 60_000;
-    private static final int MAX_KEYS = 4000;
+    private static final int MAX_KEYS = 8000;
     private static final int MAX_ACCURACY_M = 30;
     private static final long MAX_UNIT_BYTES = 8L * 1024 * 1024;
     private static final int STOPPED_KMH = 5;
+    /** Fixes further apart than this are a gap: the distance in between is unknown, not a straight line. */
+    private static final long MAX_GAP_MS = 10_000;
+    /** No fix for this long counts as a lost signal. */
+    private static final long LOST_MS = 5_000;
+    /** Faster than this between two fixes is a jump in the position, not driving. */
+    private static final float MAX_MPS = 70;
 
     private static final class Sample {
         String written;
@@ -61,7 +67,16 @@ final class Drive {
     private final HandlerThread worker = new HandlerThread("drive");
     private Handler background;
     private String gps;
+    private boolean useGps;
+    /** The newest fix, for the moving check. */
     private Location last;
+    /** The last accurate fix that the distance was measured from. */
+    private Location anchor;
+    private long lastFixAt;
+    private long lostSince = -1;
+    private int losses;
+    private int gaps;
+    private int jumps;
     private double meters;
     private long distanceWrittenAt;
     private int fixes;
@@ -79,6 +94,7 @@ final class Drive {
 
     private final Runnable write = new Runnable() {
         @Override public void run() {
+            checkSignal();
             flush();
             updateStatus();
             if (running) main.postDelayed(this, WRITE_MS);
@@ -117,7 +133,7 @@ final class Drive {
     @SuppressLint("MissingPermission")
     void start(String onScreen) {
         running = true;
-        boolean useGps = hasGps(context);
+        useGps = hasGps(context);
         gps = useGps ? "waiting for a signal" : "not available on this unit";
         synchronized (this) {
             buffer.append("# started ").append(new Date()).append("\n# left on screen: ").append(onScreen)
@@ -151,6 +167,7 @@ final class Drive {
         background.removeCallbacksAndMessages(null);
         worker.quitSafely();
         last = null;
+        anchor = null;
         flush();
         String summary = summary(why);
         Report.append(file, summary);
@@ -192,7 +209,7 @@ final class Drive {
             } catch (RuntimeException e) {
                 value = null;
             }
-            boolean hidden = Redact.sensitiveKey(key) || Redact.locationKey(key);
+            boolean hidden = Redact.privateKey(key);
             if (value instanceof Bundle && depth < 2 && !hidden) {
                 extras(action, prefix + (key.matches("[A-Za-z0-9_]{1,40}") ? key : "<key>") + ".", (Bundle) value, depth + 1);
             } else {
@@ -207,18 +224,21 @@ final class Drive {
         gps = null;
         long at = l.getElapsedRealtimeNanos() / 1_000_000 - startedAt;
         synchronized (this) {
+            if (lostSince >= 0) {
+                line(now(), "gps", "signal", "back after " + (now() - lostSince) / 1000 + " s");
+                lostSince = -1;
+            }
+            line(at, "gps", "lat", String.format(Locale.ROOT, "%.7f", l.getLatitude()));
+            line(at, "gps", "lon", String.format(Locale.ROOT, "%.7f", l.getLongitude()));
+            if (l.hasAltitude()) line(at, "gps", "altitude_m", String.format(Locale.ROOT, "%.1f", l.getAltitude()));
+            if (l.hasBearing()) line(at, "gps", "bearing", String.format(Locale.ROOT, "%.1f", l.getBearing()));
             if (l.hasSpeed()) line(at, "gps", "speed_kmh", String.format(Locale.ROOT, "%.1f", l.getSpeed() * 3.6));
             if (l.hasSpeedAccuracy()) line(at, "gps", "speed_accuracy_kmh", String.format(Locale.ROOT, "%.1f", l.getSpeedAccuracyMetersPerSecond() * 3.6));
             if (l.hasAccuracy()) line(at, "gps", "accuracy_m", String.valueOf(Math.round(l.getAccuracy())));
         }
-        boolean good = l.hasAccuracy() && l.getAccuracy() <= MAX_ACCURACY_M;
-        // Standing still, GPS drifts by a few metres; that must not count as driving.
-        boolean driving = !l.hasSpeed() || l.getSpeed() > 0.5f;
-        if (good) {
-            if (last != null && driving && last.hasAccuracy() && last.getAccuracy() <= MAX_ACCURACY_M) meters += last.distanceTo(l);
-        }
-        if (good || last == null) last = l;
-        else moveOnlySpeed(l);
+        lastFixAt = now();
+        last = l;
+        addDistance(l);
         if (now() - distanceWrittenAt >= DISTANCE_MS) {
             distanceWrittenAt = now();
             synchronized (this) {
@@ -227,13 +247,40 @@ final class Drive {
         }
     }
 
-    /** Keeps the last good position for the distance, with the newest speed for the moving check. */
-    private void moveOnlySpeed(Location l) {
-        Location kept = new Location(last);
-        if (l.hasSpeed()) kept.setSpeed(l.getSpeed());
-        else kept.removeSpeed();
-        kept.setElapsedRealtimeNanos(l.getElapsedRealtimeNanos());
-        last = kept;
+    /** Adds the way from the last accurate fix, unless the two are too far apart in time, or this is drift or a jump. */
+    private void addDistance(Location l) {
+        if (!l.hasAccuracy() || l.getAccuracy() > MAX_ACCURACY_M) return;
+        Location from = anchor;
+        if (from == null) {
+            anchor = l;
+            return;
+        }
+        long gapMs = (l.getElapsedRealtimeNanos() - from.getElapsedRealtimeNanos()) / 1_000_000;
+        float d = from.distanceTo(l);
+        if (gapMs > MAX_GAP_MS) {
+            gaps++;
+            anchor = l;
+        } else if (gapMs > 0 && d * 1000f / gapMs > MAX_MPS) {
+            jumps++;
+            anchor = l;
+        } else if (d < Math.max(l.getAccuracy(), from.getAccuracy()) || l.hasSpeed() && l.getSpeed() <= 0.5f) {
+            // Standing still or crawling, GPS wanders by a few metres. Keep the anchor until the car has really moved.
+            if (l.hasSpeed() && l.getSpeed() <= 0.5f) anchor = l;
+        } else {
+            meters += d;
+            anchor = l;
+        }
+    }
+
+    /** Notes in the recording when the signal is lost, so a gap in the data is not mistaken for standing still. */
+    private void checkSignal() {
+        if (!useGps || fixes == 0 || lostSince >= 0 || now() - lastFixAt < LOST_MS) return;
+        lostSince = lastFixAt;
+        losses++;
+        gps = "signal lost";
+        synchronized (this) {
+            line(now(), "gps", "signal", "lost");
+        }
     }
 
     private void onProvider(boolean on) {
@@ -264,13 +311,18 @@ final class Drive {
         }
     }
 
-    /** Only values that change during the drive are of interest; the first round just sets the starting point. */
+    /**
+     * Writes each value once at the start and then whenever it changes. Starting values are needed to read the changes,
+     * but text at the start says nothing, so only its later changes are noted.
+     */
     private void changed(String source, String key, String value, boolean baseline) {
         if (key == null) return;
         String now = String.valueOf(value);
         String before = polled.put(source + "|" + key, now);
-        if (baseline || now.equals(before)) return;
-        DriveFilter.collect(key, now, (k, v) -> unit(source, k, v));
+        if (!baseline && now.equals(before)) return;
+        DriveFilter.collect(key, now, (k, v) -> {
+            if (!baseline || !DriveFilter.TEXT.equals(v)) unit(source, k, v);
+        });
     }
 
     /** Records a changed value at most twice a second. A value that changed faster is written by the next flush. */
@@ -341,7 +393,8 @@ final class Drive {
 
     private synchronized String summary(String why) {
         StringBuilder s = new StringBuilder("# ended: ").append(why).append(" after ").append(now() / 1000).append(" s\n# gps readings ")
-                .append(fixes).append(", distance_km ").append(kilometers()).append("\n# keys seen ").append(samples.size())
+                .append(fixes).append(", distance_km ").append(kilometers()).append(", signal lost ").append(losses)
+                .append(" times, gaps left out ").append(gaps).append(", jumps left out ").append(jumps).append("\n# keys seen ").append(samples.size())
                 .append(", changing ").append(changing()).append(", ignored after limit ").append(ignoredKeys)
                 .append(", size limit reached ").append(full);
         for (Map.Entry<String, Integer> e : broadcasts.entrySet()) s.append("\n# broadcasts ").append(e.getKey()).append(' ').append(e.getValue());

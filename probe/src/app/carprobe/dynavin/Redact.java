@@ -7,13 +7,22 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Keeps personal identifiers and positions out of the report. Free of Android classes so it can be tested on a JVM. */
+/**
+ * Keeps personal identifiers out of the report, and positions and places out of everything but the drive recording.
+ * Free of Android classes so it can be tested on a JVM.
+ */
 final class Redact {
     private static final Pattern MAC = Pattern.compile("(?i)\\b(?:[0-9a-f]{2}[:-]){4}([0-9a-f]{2})[:-]([0-9a-f]{2})\\b");
     private static final Pattern PHONE = Pattern.compile("(?<![\\w.])\\+?\\(?\\d[\\d ()/-]{6,}\\d(?![\\w.])");
-    private static final Pattern SENSITIVE_KEY = Pattern.compile(
+    /** Keys whose values identify people, accounts or devices, whatever their type. */
+    private static final Pattern PRIVATE_KEY = Pattern.compile(
             "(?i)(serial|imei|imsi|meid|iccid|android_?id|passw|psk|token|secret|ssid|mac_?addr|bt_?addr|"
-                    + "address|contact|account|e?mail|sms|mms|phone_?number|msisdn|caller|callee|incoming_?number|dial|body|message|msg|peer|display_?name)");
+                    + "address|contact|account|e?mail|sms|mms|phone_?number|msisdn|caller|callee|incoming_?number|dial|peer|display_?name)");
+    /**
+     * Keys whose text may be a message, but whose numbers are often vehicle data, as in msg_VehicleSpeed or bodySpeed.
+     * Outside a drive their values are hidden; during a drive their numbers are kept and their text is not.
+     */
+    private static final Pattern MESSAGE_KEY = Pattern.compile("(?i)(body|message|msg)");
 
     private static final Pattern COORDINATES = Pattern.compile(
             "(?<![\\d.])[+-]?\\d{1,3}\\.\\d{3,}\\s*[,;/ ]\\s*[+-]?\\d{1,3}\\.\\d{3,}");
@@ -29,6 +38,10 @@ final class Redact {
             "lat", "lng", "lon", "latlng", "latlon", "gpslat", "gpslon", "gpslng", "geopoint", "nmea", "dest", "poi", "city", "cityname",
             "town", "village", "district", "place", "placename", "heading", "bearing", "altitude", "azimuth", "compass"));
     private static final Pattern LOCATION_PART = Pattern.compile("latitude|longitude|coordinate|street|destination|^road|(?<!b)road$");
+    /** Whole words naming measurements that are legitimately large: odometers, positions, times. */
+    private static final Set<String> MEASUREMENT_WORDS = new HashSet<>(Arrays.asList(
+            "odo", "odometer", "mileage", "milage", "distance", "dist", "trip", "total", "alt", "pos", "position", "time",
+            "timestamp", "stamp", "epoch", "utc", "date", "millis", "ms"));
 
     private Redact() {}
 
@@ -48,8 +61,28 @@ final class Redact {
         return PHONE.matcher(t).replaceAll("<number>");
     }
 
+    /** True for keys whose values must stay out of every part of the report. */
+    static boolean privateKey(String key) {
+        return key != null && PRIVATE_KEY.matcher(key).find();
+    }
+
+    /** True for keys whose text may be a message; see {@link #MESSAGE_KEY}. */
+    static boolean messageKey(String key) {
+        return key != null && MESSAGE_KEY.matcher(key).find();
+    }
+
     static boolean sensitiveKey(String key) {
-        return key != null && SENSITIVE_KEY.matcher(key).find();
+        return privateKey(key) || messageKey(key);
+    }
+
+    /** True for keys such as odometer, gpsLat or eventTimestamp, whose values may be large numbers but no phone number. */
+    static boolean measurementKey(String key) {
+        if (key == null) return false;
+        if (locationKey(key)) return true;
+        for (String part : WORD_BREAK.split(key)) {
+            if (MEASUREMENT_WORDS.contains(part.toLowerCase(Locale.ROOT))) return true;
+        }
+        return false;
     }
 
     /** True for names such as gps_lat, curLongitude, roadName or destCity. */

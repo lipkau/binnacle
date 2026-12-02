@@ -83,23 +83,64 @@ final class Scan {
 
     private Scan() {}
 
-    static void run(Context c, Progress progress) {
-        section(progress, "System details", () -> Report.write("system.txt", system(c)));
-        section(progress, "System properties", () -> Report.write("props.txt", props()));
-        section(progress, "System services and folders", () -> Report.write("shell.txt", shell()));
-        section(progress, "System settings", () -> Report.write("settings.txt", settings(c)));
-        section(progress, "Bluetooth and USB", () -> Report.write("connections.txt", connections(c)));
-        section(progress, "Installed apps", () -> packages(c, progress));
-        progress.update("Finished");
+    /** Runs every part even if one fails. Returns the parts that failed; scan-status.txt in the report lists them too. */
+    static List<String> run(Context c, Progress progress) {
+        List<String> failed = new ArrayList<>();
+        StringBuilder status = new StringBuilder();
+        section(progress, failed, status, "System details", () -> Report.write("system.txt", system(c)));
+        section(progress, failed, status, "System properties", () -> Report.write("props.txt", props()));
+        section(progress, failed, status, "System services and folders", () -> Report.write("shell.txt", shell()));
+        section(progress, failed, status, "System settings", () -> Report.write("settings.txt", settings(c)));
+        section(progress, failed, status, "Bluetooth and USB", () -> Report.write("connections.txt", connections(c)));
+        section(progress, failed, status, "Installed apps", () -> packages(c, progress));
+        Report.write("scan-status.txt", status.toString());
+        progress.update(failed.isEmpty() ? "Finished" : "Finished, but these parts failed: " + String.join(", ", failed));
+        return failed;
     }
 
-    private static void section(Progress progress, String name, Section section) {
+    private static void section(Progress progress, List<String> failed, StringBuilder status, String name, Section section) {
         progress.update(name);
         try {
             section.run();
+            status.append("ok\t").append(name).append('\n');
         } catch (Throwable t) {
+            failed.add(name);
+            status.append("failed\t").append(name).append("\t").append(t).append('\n');
             Report.error("scan: " + name, t);
         }
+    }
+
+    /** Which networks the unit is on. Network names are left out; the band matters, because Z-Link uses Wi-Fi too. */
+    @SuppressWarnings("deprecation")
+    static String network(Context c) {
+        StringBuilder s = new StringBuilder();
+        android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
+        android.net.Network active = cm.getActiveNetwork();
+        for (android.net.Network n : cm.getAllNetworks()) {
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+            if (caps == null) continue;
+            s.append(n.equals(active) ? "active " : "other ")
+                    .append("wifi=").append(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))
+                    .append(" cellular=").append(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR))
+                    .append(" ethernet=").append(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))
+                    .append(" bluetooth=").append(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_BLUETOOTH))
+                    .append(" internet=").append(caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET))
+                    .append(" validated=").append(caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                    .append(" metered=").append(!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+                    .append(" down_kbps=").append(caps.getLinkDownstreamBandwidthKbps()).append('\n');
+        }
+        if (s.length() == 0) s.append("no network\n");
+        android.net.wifi.WifiManager wifi = c.getSystemService(android.net.wifi.WifiManager.class);
+        if (wifi != null) {
+            s.append("wifi enabled=").append(wifi.isWifiEnabled());
+            android.net.wifi.WifiInfo info = wifi.getConnectionInfo();
+            if (info != null && info.getNetworkId() != -1) {
+                s.append(" frequency_mhz=").append(info.getFrequency()).append(" link_mbps=").append(info.getLinkSpeed())
+                        .append(" rssi=").append(info.getRssi());
+            }
+            s.append('\n');
+        }
+        return s.toString();
     }
 
     private static String system(Context c) {
@@ -604,7 +645,7 @@ final class Scan {
     }
 
     private static void saveStrings(ApplicationInfo ai, Set<String> actions) throws Exception {
-        Set<String> all = DexStrings.fromApk(ai.sourceDir);
+        Set<String> all = DexStrings.fromApk(ai.sourceDir, v -> DexStrings.actionCandidate(v) || DexStrings.useful(v));
         StringBuilder s = new StringBuilder();
         int kept = 0;
         for (String value : all) {

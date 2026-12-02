@@ -19,6 +19,9 @@ public final class LogicTest {
         check("address kept", Redact.text("ip 192.168.43.1").equals("ip 192.168.43.1"));
         check("caller key redacted", "<redacted>".equals(Redact.value("caller_name", "Anna")));
         check("message key redacted", "<redacted>".equals(Redact.value("msg_body", "hi")));
+        check("message key redacted outside a drive", "<redacted>".equals(Redact.value("msg_VehicleSpeed", "62")));
+        check("measurement key", Redact.measurementKey("odometer_m") && Redact.measurementKey("gps_lat") && Redact.measurementKey("eventTimestamp"));
+        check("not a measurement key", !Redact.measurementKey("number") && !Redact.measurementKey("value") && !Redact.measurementKey("timeout"));
         check("station key kept", "hr3".equals(Redact.value("station_name", "hr3")));
         check("key redacted", "<redacted>".equals(Redact.value("bluetooth_address", "x")));
         check("ordinary key kept", "5".equals(Redact.value("volume_music", "5")));
@@ -42,24 +45,49 @@ public final class LogicTest {
         check("two frequencies kept", Redact.text("104.50, 98.10").equals("104.50, 98.10"));
 
         drive("int speed", "speed", 87, "speed=87");
-        drive("decimal rounded", "x", 50.110922, "x=50.1");
-        drive("decimal text rounded", "x", "8,682127", "x=8.7");
-        drive("scaled coordinate dropped", "x", 501109220, "x=<large>");
+        drive("decimal kept as sent", "x", 50.110922, "x=50.110922");
+        drive("float without binary noise", "speed", 13.9f, "speed=13.9");
+        drive("small change kept", "fuel", 6.43, "fuel=6.43");
+        drive("decimal text kept", "x", "8,682127", "x=8.682127");
+        drive("large number without a measurement key dropped", "x", 501109220, "x=<large>");
+        drive("scaled coordinate kept", "gpsLat", 501109220, "gpsLat=501109220");
+        drive("odometer in metres kept", "odometer_m", 123456789L, "odometer_m=123456789");
+        drive("timestamp kept", "eventTimestamp", 1733100000000L, "eventTimestamp=1733100000000");
         drive("odometer kept", "odo", 45210L, "odo=45210");
-        drive("unit kept as number", "v", "6.4 l/100km", "v=6.4");
+        drive("unit kept", "v", "6.4 l/100km", "v=6.4 l/100km");
+        drive("km/h kept apart", "v", "62 km/h", "v=62 km/h");
+        drive("mph kept apart", "v", "62 mph", "v=62 mph");
         drive("phone text dropped", "v", "01701234567", "v=<large>");
         drive("text dropped", "info", "links auf Hauptweg", "info=<text>");
-        drive("place key private", "roadName", 12, "roadName=<private>");
-        drive("json numbers kept", "data", "{\"speed\":87,\"lat\":50.11,\"road\":\"Hauptweg\"}", "data=<text> data.speed=87 data.lat=<private>");
+        drive("place key keeps numbers", "roadName", 12, "roadName=12");
+        drive("place key hides text", "roadName", "Hauptweg", "roadName=<text>");
+        drive("message key keeps numbers", "msg_VehicleSpeed", 62, "msg_VehicleSpeed=62");
+        drive("body key keeps units", "bodySpeed", "62 km/h", "bodySpeed=62 km/h");
+        drive("message key hides text", "msg_body", "see you at 5", "msg_body=<text>");
+        drive("caller private", "caller_name", 5, "caller_name=<private>");
+        drive("number private", "phone_number", 1701234567L, "phone_number=<private>");
+        drive("json numbers kept", "data", "{\"speed\":87,\"lat\":50.11,\"road\":\"Hauptweg\"}", "data=<text> data.speed=87 data.lat=50.11");
+        drive("json caller hidden", "data", "{\"caller\":1701234567}", "data=<text> data.caller=<private>");
         drive("can frame kept", "data", new byte[] {46, 35, 4, -1, 0, 87}, "data=[46,35,4,-1,0,87]");
         drive("hex frame kept", "data", "2E 23 04 FF 00 57 10", "data=[46,35,4,255,0,87,16]");
         drive("hardware address dropped", "data", "AABBCCDDEEFF", "data=<text>");
         drive("text in bytes dropped", "data", "Am Hauptweg".getBytes(), "data=<text>");
         drive("wide text in bytes dropped", "data", "Hauptweg".getBytes(java.nio.charset.StandardCharsets.UTF_16LE), "data=<text>");
-        drive("coordinate array rounded", "data", new double[] {50.110922, 8.682127}, "data=[50.1,8.7]");
+        drive("coordinate array kept", "data", new double[] {50.110922, 8.682127}, "data=[50.110922,8.682127]");
         drive("text list dropped", "data", new String[] {"Hauptweg"}, "data=<text>");
         drive("odd key hidden", "Am Hauptweg", 1, "<key>=1");
         drive("nothing", "x", null, "x=null");
+
+        Checks.Update offered = update("abc", 100, Checks.PACKAGE, 4, "cert");
+        check("good update accepted", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "cert"), 3, "cert") == null);
+        check("wrong checksum refused", Checks.updateProblem(offered, update("abd", 100, Checks.PACKAGE, 4, "cert"), 3, "cert") != null);
+        check("wrong size refused", Checks.updateProblem(offered, update("abc", 101, Checks.PACKAGE, 4, "cert"), 3, "cert") != null);
+        check("other app refused", Checks.updateProblem(offered, update("abc", 100, "com.evil", 4, "cert"), 3, "cert") != null);
+        check("unannounced version refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 5, "cert"), 3, "cert") != null);
+        check("same version refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "cert"), 4, "cert") != null);
+        check("other key refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "other"), 3, "cert") != null);
+        check("unknown own key refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "cert"), 3, null) != null);
+        check("sha256", Checks.sha256("abc".getBytes()).equals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 
         Set<String> garbage = new TreeSet<>();
         DexStrings.read(new byte[200], garbage);
@@ -70,9 +98,22 @@ public final class LogicTest {
         DexStrings.read(Files.readAllBytes(Paths.get(args[0])), strings);
         check("real dex strings found", strings.contains("android.media.VOLUME_CHANGED_ACTION"));
         check("real dex file name found", strings.contains("candidate-actions.txt"));
+        Set<String> limited = new TreeSet<>();
+        DexStrings.read(Files.readAllBytes(Paths.get(args[0])), limited, DexStrings::useful, 10);
+        check("dex strings limited and filtered", limited.size() == 10 && limited.stream().allMatch(DexStrings::useful));
 
         System.out.println(failures == 0 ? "All checks passed (" + strings.size() + " dex strings read)" : failures + " checks failed");
         System.exit(failures == 0 ? 0 : 1);
+    }
+
+    private static Checks.Update update(String sha, long size, String pkg, long version, String cert) {
+        Checks.Update u = new Checks.Update();
+        u.sha256 = sha;
+        u.size = size;
+        u.packageName = pkg;
+        u.versionCode = version;
+        u.certSha256 = cert;
+        return u;
     }
 
     private static void drive(String name, String key, Object value, String expected) {

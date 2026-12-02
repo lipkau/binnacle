@@ -28,6 +28,8 @@ import java.util.zip.ZipOutputStream;
 final class Exporter {
     private static final int MAX_VEHICLE_APPS = 10;
     private static final long MAX_VEHICLE_APK = 60L * 1024 * 1024;
+    /** All app files together, so a report stays small enough to upload and to fit on the stick. */
+    static final long MAX_APKS = 200L * 1024 * 1024;
     private static final java.util.regex.Pattern VEHICLE_APP = java.util.regex.Pattern.compile(
             "vehicle|\\bobd|can_?(bus|box|log)|\\bhud\\b|car_?info|carservice|\\bmcu");
 
@@ -49,12 +51,16 @@ final class Exporter {
         collect(state, "Media sessions", () -> service == null ? "not recording\n" : service.mediaSnapshot());
         collect(state, "Calls", () -> Scan.calls(c));
         collect(state, "Home", () -> Scan.homeState(c));
+        collect(state, "Network", () -> Scan.network(c));
         state.append("\n== Report health ==\nevents=").append(Report.eventCount()).append(" dropped after timeline limit=")
                 .append(Report.droppedCount()).append(" file write failures=").append(Report.writeFailures()).append('\n');
         Report.write("final-state.txt", state.toString());
         Report.write("logcat.txt", logcat());
         if (!Report.flush()) Report.append("errors.txt", "export: report files were still being written");
 
+        // A save that was interrupted leaves a partial file that nothing would ever finish.
+        File[] parts = folder(c).listFiles((dir, name) -> name.endsWith(".part"));
+        if (parts != null) for (File part : parts) part.delete();
         // Keep only the newest older report as a fallback, so storage does not fill up over repeated saves.
         File[] old = folder(c).listFiles((dir, name) -> name.endsWith(".zip"));
         if (old != null && old.length > 1) {
@@ -63,10 +69,14 @@ final class Exporter {
         }
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
         File partial = new File(folder(c), "dynavin-probe-report-" + stamp + ".zip.part");
-        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(partial))) {
-            addTree(out, Report.dir(), "");
-            if (includeApks) addApks(c, out);
-        }
+        // On the writer thread: events that arrive while zipping wait, instead of changing a file half-way through.
+        Report.exclusive(() -> {
+            try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(partial))) {
+                addTree(out, Report.dir(), "");
+                if (includeApks) addApks(c, out);
+            }
+            return null;
+        });
         File zip = new File(folder(c), "dynavin-probe-report-" + stamp + ".zip");
         if (!partial.renameTo(zip)) throw new IOException("Could not finish " + zip.getName());
         return zip;
@@ -106,34 +116,55 @@ final class Exporter {
         }
     }
 
-    private static void addApks(Context c, ZipOutputStream out) {
+    /**
+     * Adds the chosen apps' files, then the vehicle apps', up to {@link #MAX_APKS} in total. What was left out and why
+     * goes into apks/MISSING.txt inside the zip: errors.txt can't change while the zip is being written.
+     */
+    private static void addApks(Context c, ZipOutputStream out) throws IOException {
         SharedPreferences prefs = Prefs.get(c);
         java.util.Set<String> packages = new java.util.LinkedHashSet<>(java.util.Arrays.asList(
-                prefs.getString(Prefs.RADIO_APP, null), prefs.getString(Prefs.PHONE_APP, null), prefs.getString(Prefs.HOME_APP, null), prefs.getString(Prefs.WAKE_APP, null)));
-        packages.addAll(vehiclePackages(c));
+                prefs.getString(Prefs.RADIO_APP, null), prefs.getString(Prefs.PHONE_APP, null), prefs.getString(Prefs.HOME_APP, null)));
+        packages.remove(null);
+        List<String> missing = new ArrayList<>();
+        for (String pkg : vehiclePackages(c, missing)) packages.add(pkg);
+        long total = 0;
         for (String pkg : packages) {
-            if (pkg == null) continue;
             try {
                 ApplicationInfo ai = c.getPackageManager().getApplicationInfo(pkg, 0);
-                addFile(out, new File(ai.sourceDir), "apks/" + pkg + "/base.apk");
-                if (ai.splitSourceDirs != null) {
-                    for (String split : ai.splitSourceDirs) addFile(out, new File(split), "apks/" + pkg + "/" + new File(split).getName());
+                List<File> files = new ArrayList<>();
+                files.add(new File(ai.sourceDir));
+                if (ai.splitSourceDirs != null) for (String split : ai.splitSourceDirs) files.add(new File(split));
+                long size = 0;
+                for (File f : files) size += f.length();
+                if (total + size > MAX_APKS) {
+                    missing.add(pkg + ": left out, " + size / (1024 * 1024) + " MB would pass the " + MAX_APKS / (1024 * 1024) + " MB limit");
+                    continue;
                 }
+                for (File f : files) {
+                    addFile(out, f, "apks/" + pkg + "/" + (f.getPath().equals(ai.sourceDir) ? "base.apk" : f.getName()));
+                }
+                total += size;
             } catch (PackageManager.NameNotFoundException | IOException | RuntimeException e) {
-                Report.error("apk export " + pkg, e);
+                missing.add(pkg + ": " + e);
             }
         }
+        if (missing.isEmpty()) return;
+        out.putNextEntry(new ZipEntry("apks/MISSING.txt"));
+        out.write((String.join("\n", missing) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        out.closeEntry();
     }
 
-    /** The preinstalled apps that may show or pass on vehicle data. Large ones are skipped to keep the report small. */
-    static List<String> vehiclePackages(Context c) {
+    /** The preinstalled apps that may show or pass on vehicle data. Large ones are skipped and listed in {@code missing}. */
+    static List<String> vehiclePackages(Context c, List<String> missing) {
         List<String> found = new ArrayList<>();
         PackageManager pm = c.getPackageManager();
         for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
             if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0 || found.size() >= MAX_VEHICLE_APPS) continue;
             if (ai.packageName.startsWith("com.android.") || ai.packageName.startsWith("com.google.")) continue;
             if (!VEHICLE_APP.matcher((ai.packageName + " " + ai.loadLabel(pm)).toLowerCase(Locale.ROOT)).find()) continue;
-            if (ai.sourceDir != null && new File(ai.sourceDir).length() <= MAX_VEHICLE_APK) found.add(ai.packageName);
+            long size = ai.sourceDir == null ? 0 : new File(ai.sourceDir).length();
+            if (size > MAX_VEHICLE_APK) missing.add(ai.packageName + ": left out, " + size / (1024 * 1024) + " MB is too large");
+            else if (ai.sourceDir != null) found.add(ai.packageName);
         }
         return found;
     }

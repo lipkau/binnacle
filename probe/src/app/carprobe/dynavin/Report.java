@@ -102,6 +102,20 @@ final class Report {
         IO.execute(() -> writeFile(new File(dir, name), bytes, true));
     }
 
+    /**
+     * Runs work on the writer thread, so no report file changes while it runs; events wait in the queue meanwhile.
+     * The work must not wait for the writer itself, for example through flush().
+     */
+    static <T> T exclusive(java.util.concurrent.Callable<T> work) throws Exception {
+        try {
+            return IO.submit(work).get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Exception) throw (Exception) cause;
+            throw e;
+        }
+    }
+
     /** Waits until everything queued so far is on disk. Returns false if that took too long. */
     static boolean flush() {
         try {

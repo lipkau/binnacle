@@ -52,7 +52,6 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_PERMISSIONS = 1;
     private static final int REQUEST_SAVE = 2;
     private static final Pattern RADIO_APP = Pattern.compile("radio|tuner|\\bdab|\\bfm\\b");
-    private static final Pattern HUD_APP = Pattern.compile("\\bhud\\b");
     private static final Pattern PHONE_APP = Pattern.compile("zlink|z-link|qlink|q-link|carlink|carplay|autokit|zjinnova");
 
     private static final String[] TITLES = {
@@ -69,9 +68,8 @@ public final class MainActivity extends Activity {
     private static volatile String exportStatus = "";
     private static volatile boolean exporting;
     private boolean launchArmed;
-    private static volatile String wakeTarget;
-    /** The section (app preference key) that wakeTarget was tried in. */
-    private static volatile String wakeSection;
+    /** One snapshot at a time: a fair lock lets them run in the order they were asked for. */
+    private static final java.util.concurrent.locks.ReentrantLock SNAPSHOT = new java.util.concurrent.locks.ReentrantLock(true);
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -88,6 +86,8 @@ public final class MainActivity extends Activity {
     private TextView liveExport;
     private TextView liveHome;
     private TextView liveDrive;
+    private TextView liveUpload;
+    private TextView liveUpdate;
     private String lastKey = "Nothing pressed yet";
     private int step;
 
@@ -103,8 +103,29 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         prefs = Prefs.get(this);
         step = savedStep();
+        noticeUpdate();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(buildShell());
+        // The installer's answer starts the activity if it was closed meanwhile.
+        if (Updater.ACTION_STATUS.equals(getIntent().getAction())) onNewIntent(getIntent());
+    }
+
+    /** After an update, Android may have turned notification access off. Step 1 shows it; go there if it is off. */
+    private void noticeUpdate() {
+        long current = Updater.installedVersion(this);
+        long seen = prefs.getLong(Prefs.SEEN_VERSION, current);
+        prefs.edit().putLong(Prefs.SEEN_VERSION, current).apply();
+        if (seen == current) return;
+        Report.event("UPDATE", "now running version " + version() + " (" + current + "), was " + seen);
+        if (!Perms.notificationAccess(this)) step = 0;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!Updater.ACTION_STATUS.equals(intent.getAction())) return;
+        Intent confirm = Updater.onStatus(intent);
+        if (confirm != null) open(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     @Override
@@ -215,6 +236,8 @@ public final class MainActivity extends Activity {
         liveExport = null;
         liveHome = null;
         liveDrive = null;
+        liveUpload = null;
+        liveUpdate = null;
         content.removeAllViews();
         stepLabel.setText("Step " + (step + 1) + " of " + TITLES.length);
         titleView.setText(TITLES[step]);
@@ -255,8 +278,16 @@ public final class MainActivity extends Activity {
         if (liveKey != null) liveKey.setText(lastKey);
         if (liveScan != null) {
             boolean done = prefs.getBoolean(Prefs.SCAN_DONE, false);
-            liveScan.setText(scanning ? scanProgress + "…" : done ? "Scan finished. Tap Next." : "Not started");
+            String problems = prefs.getString(Prefs.SCAN_PROBLEMS, "");
+            liveScan.setText(scanning ? scanProgress + "…" : !done ? "Not started"
+                    : problems.isEmpty() ? "Scan finished. Tap Next."
+                    : "Scan finished, but these parts failed: " + problems + ". The report says why. Tap Next, or run it again.");
         }
+        // Leaving the scan screen would not stop the scan, but a report saved meanwhile would miss parts of it.
+        next.setEnabled(!(step == STEP_SCAN && scanning));
+        next.setAlpha(next.isEnabled() ? 1f : 0.4f);
+        if (liveUpload != null) liveUpload.setText(uploadText());
+        if (liveUpdate != null) liveUpdate.setText(Updater.status.isEmpty() ? "Not checked yet" : Updater.status);
         if (liveExport != null) liveExport.setText(exportStatus);
         if (liveSession != null) liveSession.setText(sessionText());
         if (liveDrive != null) liveDrive.setText(driveText());
@@ -278,9 +309,13 @@ public final class MainActivity extends Activity {
         note("Car Probe version " + version());
         body("Park the car and leave the ignition on. This takes about 40 minutes plus an optional drive, and you can skip any step.");
         body("Car Probe only observes. It sends radio commands and opens apps only when you tap a test button. "
-                + "It has no internet permission, and it records app names, connection events, station names and your phones' "
-                + "Bluetooth names. Bluetooth addresses are shortened, and message and notification texts are not recorded. "
-                + "The optional drive test records when and how fast you drove and how far, but not where.");
+                + "It records app names, connection events, station names and your phones' Bluetooth names. Bluetooth "
+                + "addresses are shortened, and message and notification texts are not recorded. The optional drive test "
+                + "records where, when and how fast you drove. Car Probe uses the internet only when you tap Upload or "
+                + "Check for updates, and works the same without it.");
+        if (prefs.getLong(Prefs.SEEN_VERSION, 0) > 0 && !Perms.notificationAccess(this)) {
+            note("After an update, check that notification access below is still allowed.");
+        }
         heading("Allow access");
         permission("Bluetooth, phone status and notifications", Perms.bluetooth(this) && Perms.phoneState(this) && Perms.notifications(this), v ->
                 requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.READ_PHONE_STATE,
@@ -291,6 +326,19 @@ public final class MainActivity extends Activity {
                 + "the top right, choose Allow restricted settings, and try again. The menu entry may appear only after "
                 + "Android has shown that message once.");
         add(button("Open Car Probe app info", false, v -> open(appSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS))), dp(64));
+
+        heading("Updates");
+        body("Needs Wi-Fi with internet and the device key from step 13. Android asks you to confirm before anything is installed.");
+        liveUpdate = status();
+        add(button("I'm parked: check for updates", false, v -> whenParked(() -> Updater.check(this))), dp(64));
+        Checks.Update offered = Updater.offered;
+        if (offered != null) {
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                note("First allow Car Probe to install updates, then come back here.");
+                add(button("Allow installing updates", false, v -> open(appSettings(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))), dp(64));
+            }
+            add(button("I'm parked: install version " + offered.versionName, true, v -> whenParked(() -> Updater.install(this))), dp(68));
+        }
     }
 
     private String version() {
@@ -306,8 +354,9 @@ public final class MainActivity extends Activity {
         body("Check that these are the right apps. Tap one to change it.");
         heading("Radio app");
         add(button(appLabel(Prefs.RADIO_APP), false, v -> chooseApp(Prefs.RADIO_APP, "Which app is the radio?")), dp(68));
-        heading("Phone app for Android Auto and CarPlay");
-        add(button(appLabel(Prefs.PHONE_APP), false, v -> chooseApp(Prefs.PHONE_APP, "Which app connects your phone?")), dp(68));
+        heading("Z-Link (Android Auto and CarPlay)");
+        note("Not the Bluetooth Phone app: the app that shows Android Auto and CarPlay.");
+        add(button(appLabel(Prefs.PHONE_APP), false, v -> chooseApp(Prefs.PHONE_APP, "Which app is Z-Link?")), dp(68));
         heading("Dynavin home screen");
         add(button(homeLabel(), false, v -> chooseHome()), dp(68));
     }
@@ -324,9 +373,9 @@ public final class MainActivity extends Activity {
         scanning = true;
         scanProgress = "Starting";
         new Thread(() -> {
-            Scan.run(getApplicationContext(), progress -> scanProgress = progress);
+            List<String> failed = Scan.run(getApplicationContext(), progress -> scanProgress = progress);
             Report.flush();
-            prefs.edit().putBoolean(Prefs.SCAN_DONE, true).apply();
+            prefs.edit().putBoolean(Prefs.SCAN_DONE, true).putString(Prefs.SCAN_PROBLEMS, String.join(", ", failed)).apply();
             RecorderService service = RecorderService.instance;
             if (service != null) service.reloadVendorReceivers();
             scanning = false;
@@ -372,7 +421,7 @@ public final class MainActivity extends Activity {
         heading("Last button seen here");
         liveKey = status();
         answer("button_home", "What did the Home button open?", "New home app", "Dynavin home", "Something else");
-        answer("button_extra", "Did the extra button open the phone app?", "Yes", "No");
+        answer("button_extra", "Did the extra button open Z-Link?", "Yes", "No");
     }
 
     private void stepPhones() {
@@ -381,7 +430,7 @@ public final class MainActivity extends Activity {
         phoneTest("iphone", "iPhone only");
         heading("Both phones");
         phoneMarks("both", "both phones");
-        answer("phone_both_app", "What did the phone app do?", "Picked one itself", "Showed a list", "Nothing");
+        answer("phone_both_app", "What did Z-Link do?", "Picked one itself", "Showed a list", "Nothing");
         answer("phone_both_winner", "Which phone ended up connected?", "Android", "iPhone", "Neither");
         answer("phone_radio_return", "After a phone disconnected, did the radio come back by itself?", "Yes", "No");
     }
@@ -390,7 +439,7 @@ public final class MainActivity extends Activity {
         heading(title);
         phoneMarks(id, title);
         answer("phone_" + id + "_connect", "Did it connect by itself?", "Yes", "No");
-        answer("phone_" + id + "_open", "Did the phone app open by itself?", "Yes", "No");
+        answer("phone_" + id + "_open", "Did Z-Link open by itself?", "Yes", "No");
     }
 
     private void phoneMarks(String id, String title) {
@@ -401,7 +450,7 @@ public final class MainActivity extends Activity {
     }
 
     private void stepCall() {
-        body("This shows whether a new phone app could take over calls, including the answer button on the steering wheel. "
+        body("This shows whether a new Bluetooth Phone app could take over calls, including the answer button on the steering wheel. "
                 + "You need both phones: the Pixel takes the call, the iPhone makes it.");
         heading("Call over Bluetooth only");
         body("1. Turn off the iPhone's Bluetooth. Turn off the Pixel's Wi-Fi so Android Auto does not start, and wait until "
@@ -420,20 +469,22 @@ public final class MainActivity extends Activity {
     }
 
     private void stepAutoOpen() {
-        body("This checks whether an app in the background may open the phone app, which auto-open depends on.\n"
-                + "1. Disconnect both phones (Bluetooth off), so nothing else opens the phone app.\n2. Tap the button, then press Home.\n"
-                + "3. 8 seconds after this screen is gone, Car Probe tries to open the phone app. Stay on the home screen and watch.\n"
+        body("This checks whether an app in the background may open Z-Link, which auto-open depends on.\n"
+                + "1. Disconnect both phones (Bluetooth off), so nothing else opens Z-Link.\n2. Tap the button, then press Home.\n"
+                + "3. 8 seconds after this screen is gone, Car Probe tries to open Z-Link. Stay on the home screen and watch.\n"
                 + "If you come back to Car Probe before that, the attempt is cancelled and you can try again.");
+        note("What this can't prove: Car Probe is an ordinary app here. Android 14 gives the default home app more freedom "
+                + "to open apps, so a No doesn't rule out auto-open from a new launcher. A Yes means it works even without that.");
         add(button("Arm the test, then press Home", true, v -> {
             if (RecorderService.instance == null || prefs.getString(Prefs.PHONE_APP, null) == null) {
-                Toast.makeText(this, "Pick the phone app in step 2 first", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Pick Z-Link in step 2 first", Toast.LENGTH_LONG).show();
                 return;
             }
             launchArmed = true;
             mark("background launch armed");
             Toast.makeText(this, "Armed. Press Home now", Toast.LENGTH_LONG).show();
         }), dp(72));
-        answer("auto_open", "Did the phone app open by itself?", "Yes", "No", "Cancelled");
+        answer("auto_open", "Did Z-Link open by itself?", "Yes", "No", "Cancelled");
     }
 
     private void stepFreshStart() {
@@ -451,118 +502,47 @@ public final class MainActivity extends Activity {
     }
 
     private void stepCluster() {
-        body("This finds out what keeps the radio and directions showing on the display behind the steering wheel. "
+        body("This finds out what keeps the station, directions and caller showing on the display behind the steering wheel. "
                 + "For directions, connect the Android phone and start a Google Maps route in Android Auto first. "
-                + "After each change, look at the display for about 30 seconds before you answer.");
+                + "Old text can stay on that display, so each question asks about something new: change the station, "
+                + "wait for the next direction, or call the Pixel from the iPhone, then look for about 30 seconds.");
         liveHome = status();
 
         heading("1. With the Dynavin home screen");
         note("Tap Choose home app and pick the Dynavin home screen if it is not the default, then press Home and come back here.");
         add(button("Choose home app", false, v -> openHomeSettings()), dp(64));
         clusterMark("dynavin", "Dynavin home");
-        answer("cluster_dynavin_radio", "Does the display show the radio station?", "Yes", "No", "Not tested");
-        answer("cluster_dynavin_nav", "Does it show directions?", "Yes", "No", "Not tested");
+        clusterQuestions("cluster_dynavin");
 
         heading("2. With your other home app");
         note("Tap Choose home app and pick your other home app, then press Home and come back here.");
         add(button("Choose home app", false, v -> openHomeSettings()), dp(64));
         clusterMark("other", "Other home");
-        answer("cluster_other_radio", "Does the display show the radio station?", "Yes", "No", "Not tested");
-        answer("cluster_other_nav", "Does it show directions?", "Yes", "No", "Not tested");
-        answer("cluster_other_when", "When did the info disappear?", "At once", "After a while", "After a restart", "It stayed");
+        clusterQuestions("cluster_other");
+        answer("cluster_other_when", "When did new information stop appearing?", "At once", "After a while", "After a restart", "It didn't stop");
 
         heading("3. Open the Dynavin home screen once");
         note("Keep your other home app as the default. Tap the button, wait 10 seconds, press Home to return to your other home app, "
-                + "then come back here.");
+                + "then come back here. Change the station and wait for a new direction.");
         add(button("Open the Dynavin home screen", true, v -> { mark("open vendor home once"); openVendorHome(); }), dp(68));
-        answer("cluster_after_open", "Did the info come back?", "Both came back and stayed", "Came back, then went", "Radio only", "Directions only", "No");
+        answer("cluster_after_open", "Does the display show the new information now?", "Both, and it stays", "Both, then it stops",
+                "Station only", "Directions only", "No");
 
-        heading("4. Wake its background parts");
-        note("Only if the info is still missing. Each button shows the app's background services first; pick one at a time. "
-                + "After each pick, wait 30 seconds and look at the display, then disconnect. Try all the connections first. "
-                + "A start command cannot be undone here, so use those last. Once one brings the info back, stop there. "
-                + "If one causes trouble, restart the unit.");
-        wakeButton("Connect to a background service", Prefs.HOME_APP, true);
-        wakeButton("Send a service a start command", Prefs.HOME_APP, false);
-        disconnectButton();
-        outcome("cluster_home_wake", Prefs.HOME_APP);
-
-        heading("5. Try the HUD app (and others)");
-        note("Only if the info is still missing. Pick HUD first; if that does not help, repeat with Vehicle, then CanLog. "
-                + "For each: open it once, press Home, wait 30 seconds and check the display; then try connecting, and use a start command last.");
-        add(button("App to try: " + appLabel(Prefs.WAKE_APP), false, v -> chooseApp(Prefs.WAKE_APP, "Which app should be tried?")), dp(68));
-        add(button("Open it once", true, v -> { mark("open wake app " + prefs.getString(Prefs.WAKE_APP, "none")); openApp(Prefs.WAKE_APP); }), dp(64));
-        wakeButton("Connect to a background service", Prefs.WAKE_APP, true);
-        wakeButton("Send a service a start command", Prefs.WAKE_APP, false);
-        disconnectButton();
-        outcome("cluster_wake", Prefs.WAKE_APP);
-        note("Also look inside the HUD and Vehicle apps for a setting about the instrument display or navigation arrows, "
-                + "and note what you find.");
-
-        heading("6. Finish");
-        note("Tap Disconnect from services, then Choose home app and pick the home app you want to keep using for now.");
+        heading("4. Finish");
+        note("Tap Choose home app and pick the home app you want to keep using for now.");
         add(button("Choose home app", false, v -> openHomeSettings()), dp(64));
+    }
+
+    private void clusterQuestions(String prefix) {
+        answer(prefix + "_radio", "Change the station. Does the display show the new one?", "Yes", "No", "Not tested");
+        answer(prefix + "_nav", "Does it show the next new direction?", "Yes", "No", "Not tested");
+        answer(prefix + "_caller", "Call the Pixel from the iPhone. Does it show the caller?", "Yes", "No", "Not tested");
     }
 
     private void clusterMark(String id, String title) {
         add(button("Record the state now", true, v -> {
             record("info display: " + title, () -> Scan.homeState(getApplicationContext()) + Scan.connections(getApplicationContext()));
         }), dp(64));
-    }
-
-    /** Lists the services before anything is sent, so every wake-up is a deliberate, single choice. */
-    private void wakeButton(String label, String key, boolean bind) {
-        add(button(label, false, v -> {
-            RecorderService service = RecorderService.instance;
-            String pkg = prefs.getString(key, null);
-            if (service == null || pkg == null) {
-                Toast.makeText(this, service == null ? "Recording has not started" : "Pick the app first", Toast.LENGTH_LONG).show();
-                return;
-            }
-            List<ComponentName> services = service.reachableServices(pkg);
-            if (services.isEmpty()) {
-                Report.event("TEST", "no reachable services in " + pkg);
-                Toast.makeText(this, "This app has no services Car Probe may contact", Toast.LENGTH_LONG).show();
-                return;
-            }
-            String[] names = new String[services.size()];
-            for (int i = 0; i < names.length; i++) names[i] = services.get(i).getShortClassName();
-            new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                    .setTitle((bind ? "Connect to" : "Start") + " which service? (" + pkg + ")")
-                    .setItems(names, (d, which) -> {
-                        ComponentName chosen = services.get(which);
-                        wakeTarget = chosen.flattenToShortString() + (bind ? " (connected)" : " (started)");
-                        wakeSection = key;
-                        String result = service.wake(Collections.singletonList(chosen), bind);
-                        Report.event("TEST", "wake " + wakeTarget + ": " + result);
-                        Toast.makeText(this, result + ". Watch the display for 30 seconds.", Toast.LENGTH_LONG).show();
-                        render();
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .show();
-        }), dp(64));
-    }
-
-    private void disconnectButton() {
-        String started = RecorderService.startedServices();
-        if (!started.isEmpty()) note("Sent a start command, may still be running: " + started);
-        add(button("Disconnect from services", false, v -> {
-            RecorderService service = RecorderService.instance;
-            if (service != null) service.releaseServices();
-            wakeTarget = null;
-            wakeSection = null;
-            Toast.makeText(this, "Disconnected. Started services are left alone.", Toast.LENGTH_SHORT).show();
-            render();
-        }), dp(64));
-    }
-
-    /** One answer per tried service, shown only in the section where it was tried. */
-    private void outcome(String prefix, String key) {
-        String target = wakeTarget;
-        if (target == null || !key.equals(wakeSection)) return;
-        note("Last tried: " + target);
-        answer(prefix + "_" + target.replaceAll("[^A-Za-z0-9.]+", "_"), "After this one, what is on the display?",
-                "Radio and directions", "Radio only", "Directions only", "Nothing");
     }
 
     private String homeText() {
@@ -576,8 +556,8 @@ public final class MainActivity extends Activity {
     private void stepDrive() {
         body("Optional. This compares GPS speed with the numbers the unit makes available, to find out whether a new home screen "
                 + "could show speed, consumption or other trip data.");
-        note("It records when and how fast you drove and how far. It does not record your position. During the drive Car Probe "
-                + "records only numbers, app names and its own notes, and tries to remove anything that looks like a place.");
+        note("It records where, when and how fast you drove, and how far. During the drive Car Probe records only numbers, "
+                + "app names and its own notes: text from the unit, such as street names or messages, is left out.");
 
         heading("1. While parked: look at the unit's own apps");
         note("Open Vehicle and OBD and photograph any values they show. Don't change settings or clear faults.");
@@ -650,7 +630,7 @@ public final class MainActivity extends Activity {
     private void stepSave() {
         body("Plug in a USB stick and tap Save. When the file picker opens, choose the USB stick. A copy also goes to the unit's Download folder.");
         CheckBox apks = new CheckBox(this);
-        apks.setText("Also include the radio, phone, home and vehicle app files (larger, helps if their controls need closer study)");
+        apks.setText("Also include the radio, Z-Link, home and vehicle app files (up to 200 MB, helps if their controls need closer study)");
         apks.setTextColor(TEXT);
         apks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         add(apks, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -664,11 +644,88 @@ public final class MainActivity extends Activity {
         add(button("Allow direct saving to USB", false, v -> open(appSettings(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION))), dp(64));
         note("Use this if the file picker does not open or does not show the stick, then tap Save again. "
                 + "Last resort: open the file manager, go to the Download folder and copy the dynavin-probe-report file to the stick.");
-        add(button("Stop recording", false, v -> {
-            prefs.edit().putBoolean(Prefs.RECORDING, false).apply();
-            stopService(new Intent(this, RecorderService.class));
-            render();
-        }), dp(64));
+        add(button("Stop recording", false, v -> stopRecording()), dp(64));
+
+        heading("Send to the server");
+        body("Every saved report also waits here until the probe server confirms it has it. Uploading needs Wi-Fi with "
+                + "internet. Do it while parked: Android Auto uses Wi-Fi too, and joining another network can disturb it.");
+        liveUpload = status();
+        add(button(prefs.contains(Prefs.DEVICE_KEY) ? "Change the device key" : "Enter the device key", false, v -> enterKey()), dp(64));
+        add(button("I'm parked: upload now", true, v -> whenParked(this::upload)), dp(68));
+    }
+
+    /** Ends recording, but first adds the media sessions to the report, which only the running recorder can see. */
+    private void stopRecording() {
+        RecorderService service = RecorderService.instance;
+        if (service != null) Report.write("final-media-at-stop.txt", service.mediaSnapshot());
+        Report.event("REC", "stopped by the user");
+        prefs.edit().putBoolean(Prefs.RECORDING, false).apply();
+        stopService(new Intent(this, RecorderService.class));
+        render();
+    }
+
+    private String uploadText() {
+        if (!prefs.contains(Prefs.DEVICE_KEY)) return "No device key yet. Reports are kept here until there is one.";
+        File[] waiting = Uploader.waiting(this);
+        String queue = waiting.length == 0 ? "No reports waiting."
+                : waiting.length + (waiting.length == 1 ? " report" : " reports") + " waiting (" + Uploader.waitingBytes(this) / 1024 + " KB).";
+        return Uploader.status.isEmpty() ? queue : Uploader.status + "\n" + queue;
+    }
+
+    private void enterKey() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        input.setHint("Device key");
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Device key for the probe server")
+                .setMessage("Type the key exactly as given. It stays in Car Probe and never goes into a report.")
+                .setView(input)
+                .setPositiveButton("Save", (d, w) -> {
+                    String key = input.getText().toString().trim();
+                    if (key.isEmpty()) return;
+                    prefs.edit().putString(Prefs.DEVICE_KEY, key).apply();
+                    Report.event("UPLOAD", "device key entered");
+                    render();
+                })
+                .setNeutralButton("Remove the key", (d, w) -> {
+                    prefs.edit().remove(Prefs.DEVICE_KEY).apply();
+                    render();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void upload() {
+        if (!prefs.contains(Prefs.DEVICE_KEY)) {
+            Toast.makeText(this, "Enter the device key first", Toast.LENGTH_LONG).show();
+            return;
+        }
+        long bytes = Uploader.waitingBytes(this);
+        if (bytes <= Uploader.ASK_ABOVE) {
+            Uploader.start(this);
+            return;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Upload " + bytes / (1024 * 1024) + " MB?")
+                .setMessage("On a phone hotspot this uses mobile data.")
+                .setPositiveButton("Upload", (d, w) -> Uploader.start(this))
+                .setNegativeButton("Not now", null)
+                .show();
+    }
+
+    /** Uploads and updates only start after the user says the car is parked, and never during a drive recording. */
+    private void whenParked(Runnable action) {
+        RecorderService service = RecorderService.instance;
+        if (Report.driving() || service != null && service.driveMoving()) {
+            Toast.makeText(this, "Finish the drive in step 12 first", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Is the car parked?")
+                .setPositiveButton("Yes, parked", (d, w) -> { action.run(); render(); })
+                .setNegativeButton("No", null)
+                .show();
     }
 
     private void export(boolean includeApks) {
@@ -690,6 +747,7 @@ public final class MainActivity extends Activity {
             try {
                 File zip = Exporter.build(getApplicationContext(), includeApks);
                 prefs.edit().putString(Prefs.LAST_EXPORT, zip.getPath()).apply();
+                Uploader.queue(getApplicationContext(), zip);
                 List<String> saved = Exporter.saveEverywhere(getApplicationContext(), zip);
                 exportStatus = "Report built (" + zip.length() / 1024 + " KB). "
                         + (saved.isEmpty() ? "" : "Copies saved to: " + String.join(", ", saved) + ". ")
@@ -718,6 +776,7 @@ public final class MainActivity extends Activity {
     }
 
     private void pickUsbTarget(File zip) {
+        prefs.edit().putString(Prefs.SAVE_TARGET, zip.getPath()).apply();
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/zip").putExtra(Intent.EXTRA_TITLE, zip.getName());
         try {
@@ -733,7 +792,9 @@ public final class MainActivity extends Activity {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request != REQUEST_SAVE) return;
-        File zip = lastExport();
+        // The report the picker was opened for, even if another one was saved while it was open.
+        String path = prefs.getString(Prefs.SAVE_TARGET, null);
+        File zip = path == null || !new File(path).isFile() ? null : new File(path);
         if (result != RESULT_OK || data == null || data.getData() == null) {
             exportStatus = "No location chosen. Tap Choose the USB stick again to retry.";
             return;
@@ -778,12 +839,15 @@ public final class MainActivity extends Activity {
         String header = "\n===== " + what + " at " + new java.util.Date() + " up=" + android.os.SystemClock.elapsedRealtime() / 1000 + "s =====\n";
         new Thread(() -> {
             String body;
+            SNAPSHOT.lock();
             try {
                 body = capture.run();
+                Report.append("snapshots.txt", header + body);
             } catch (Throwable t) {
-                body = "capture failed: " + t + "\n";
+                Report.append("snapshots.txt", header + "capture failed: " + t + "\n");
+            } finally {
+                SNAPSHOT.unlock();
             }
-            Report.append("snapshots.txt", header + body);
             runOnUiThread(() -> Toast.makeText(this, "Recorded: " + what, Toast.LENGTH_SHORT).show());
         }, "snapshot").start();
     }
@@ -794,11 +858,6 @@ public final class MainActivity extends Activity {
             String haystack = (app.getKey() + " " + app.getValue()).toLowerCase();
             if (!prefs.contains(Prefs.RADIO_APP) && RADIO_APP.matcher(haystack).find()) prefs.edit().putString(Prefs.RADIO_APP, app.getKey()).apply();
             if (!prefs.contains(Prefs.PHONE_APP) && PHONE_APP.matcher(haystack).find()) prefs.edit().putString(Prefs.PHONE_APP, app.getKey()).apply();
-        }
-        if (!prefs.contains(Prefs.WAKE_APP)) {
-            for (Map.Entry<String, String> app : apps.entrySet()) {
-                if (HUD_APP.matcher(app.getValue().toLowerCase()).find()) prefs.edit().putString(Prefs.WAKE_APP, app.getKey()).apply();
-            }
         }
         if (!prefs.contains(Prefs.HOME_APP)) {
             String vendor = vendorHome();

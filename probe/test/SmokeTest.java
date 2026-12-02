@@ -169,47 +169,30 @@ public class SmokeTest {
         assertEquals("com.vendor.dabradio", Prefs.get(app).getString(Prefs.RADIO_APP, null));
         assertEquals("com.zjinnova.zlink", Prefs.get(app).getString(Prefs.PHONE_APP, null));
         assertEquals("com.vendor.launcher", Prefs.get(app).getString(Prefs.HOME_APP, null));
-        assertEquals("com.vendor.hud", Prefs.get(app).getString(Prefs.WAKE_APP, null));
     }
 
     @Test
-    public void serviceTrialIsAnsweredInItsOwnSection() throws Exception {
-        grantEverything();
-        ServiceController<RecorderService> service = Robolectric.buildService(RecorderService.class,
-                new Intent().putExtra("why", RecorderService.WHY_USER)).create().startCommand(0, 1);
+    public void infoDisplayAsksAboutNewInformationAndTouchesNoService() throws Exception {
         Prefs.get(app).edit().clear().putInt(Prefs.STEP, 10).putString(Prefs.STEP_NAME, "Test the info display")
-                .putString(Prefs.HOME_APP, "com.vendor.launcher").putString(Prefs.WAKE_APP, "com.vendor.hud").apply();
+                .putString(Prefs.HOME_APP, "com.vendor.launcher").apply();
         ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
         idle();
         View root = controller.get().getWindow().getDecorView();
-        find(root, "Connect to a background service").performClick();
-        idle();
-        android.app.AlertDialog dialog = (android.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
-        shadowOf(dialog).clickOnItem(0);
-        idle();
         List<String> texts = new ArrayList<>();
         texts(root, texts);
-        int tried = -1;
-        int count = 0;
-        int section5 = -1;
-        for (int i = 0; i < texts.size(); i++) {
-            if (texts.get(i).startsWith("Last tried: com.vendor.launcher")) { tried = i; count++; }
-            if (texts.get(i).startsWith("5. ")) section5 = i;
+        int callers = 0;
+        for (String t : texts) if (t.startsWith("Call the Pixel from the iPhone. Does it show the caller?")) callers++;
+        assertEquals("caller asked with each home app: " + texts, 2, callers);
+        for (Button b : buttons(root)) {
+            String label = b.getText().toString();
+            assertFalse("no service tests: " + label, label.contains("service") || label.contains("HUD"));
         }
-        assertEquals("asked once: " + texts, 1, count);
-        assertTrue("asked in section 4", section5 > 0 && tried < section5);
-        find(root, "Disconnect from services").performClick();
-        idle();
-        texts.clear();
-        texts(root, texts);
-        for (String t : texts) assertFalse("question gone after disconnecting", t.startsWith("Last tried"));
         controller.pause().stop().destroy();
-        service.destroy();
         assertNoCrash();
     }
 
     @Test
-    public void driveKeepsSpeedButNoPlaces() throws Exception {
+    public void driveKeepsPositionButNoText() throws Exception {
         grantEverything();
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION);
         LocationManager locations = app.getSystemService(LocationManager.class);
@@ -262,17 +245,19 @@ public class SmokeTest {
         assertEquals("one drive file", 1, drives.length);
         String drive = new String(Files.readAllBytes(drives[0].toPath()), StandardCharsets.UTF_8);
         assertTrue("gps speed: " + drive, drive.contains("gps\tspeed_kmh\t50.0"));
+        assertTrue("gps position: " + drive, drive.contains("gps\tlat\t50.1109220") && drive.contains("gps\tlon\t8.6821270"));
+        assertTrue("vendor position kept as sent", drive.contains("com.vendor.can.SPEED\tx\t50.110922"));
+        assertTrue("signal loss noted", drive.contains("gps\tsignal\tlost"));
         assertTrue("vendor speed: " + drive, drive.contains("com.vendor.can.SPEED\tspeed\t69"));
         assertTrue("nested value", drive.contains("com.vendor.can.SPEED\tsub.rpm\t18"));
+        assertTrue("nested position", drive.contains("com.vendor.can.SPEED\tsub.latitude\t50.110922"));
         assertTrue("distance about 264 m: " + drive, drive.contains("distance_km 0.26"));
         assertTrue("broadcasts counted", drive.contains("# broadcasts com.vendor.can.SPEED 20"));
         String timeline = new String(Files.readAllBytes(new File(Report.dir(), "timeline.log").toPath()), StandardCharsets.UTF_8);
         assertTrue("other events return afterwards", timeline.contains("after the drive"));
-        for (String text : new String[] {drive, timeline}) {
-            assertFalse("no street", text.contains("Hauptweg"));
-            assertFalse("no latitude", text.contains("50.11"));
-            assertFalse("no longitude", text.contains("8.68"));
-        }
+        for (String text : new String[] {drive, timeline}) assertFalse("no street", text.contains("Hauptweg"));
+        assertFalse("no latitude outside the drive", timeline.contains("50.11"));
+        assertFalse("no longitude outside the drive", timeline.contains("8.68"));
         controller.pause().stop().destroy();
         service.destroy();
         assertNoCrash();
@@ -313,7 +298,7 @@ public class SmokeTest {
     @Test
     public void scanAndExportProduceAReport() throws Exception {
         grantEverything();
-        Scan.run(app, progress -> { });
+        assertTrue("no part failed", Scan.run(app, progress -> { }).isEmpty());
         Report.event("MARK", "test event");
         File zip = Exporter.build(app, true);
         Set<String> names = new HashSet<>();
@@ -322,11 +307,13 @@ public class SmokeTest {
             while (entries.hasMoreElements()) names.add(entries.nextElement().getName());
         }
         for (String expected : new String[] {"system.txt", "props.txt", "shell.txt", "settings.txt", "connections.txt",
-                "packages.tsv", "timeline.log", "final-state.txt", "logcat.txt", Scan.ACTIONS_FILE}) {
+                "packages.tsv", "timeline.log", "final-state.txt", "logcat.txt", "scan-status.txt", "apks/MISSING.txt", Scan.ACTIONS_FILE}) {
             assertTrue("report contains " + expected + " but has " + names, names.contains(expected));
         }
         String system = new String(Files.readAllBytes(new File(Report.dir(), "system.txt").toPath()), StandardCharsets.UTF_8);
         assertTrue("call handling is described", system.contains("dialer role available"));
+        String state = new String(Files.readAllBytes(new File(Report.dir(), "final-state.txt").toPath()), StandardCharsets.UTF_8);
+        assertTrue("network state recorded", state.contains("== Network =="));
         assertFalse("saved somewhere", Exporter.saveEverywhere(app, zip).isEmpty());
         assertNoCrash();
     }
@@ -345,20 +332,15 @@ public class SmokeTest {
         service.get().runTransport("key_next", null);
         service.get().runTransport("session_next", null);
         service.get().launchLater("com.zjinnova.zlink", 1000);
-        java.util.List<ComponentName> reachable = service.get().reachableServices("com.vendor.launcher");
-        assertEquals("only the open service is offered", 1, reachable.size());
-        String bound = service.get().wake(reachable, true);
-        assertTrue("bind reported: " + bound, bound.contains("of 1 connection requests"));
-        String started = service.get().wake(reachable, false);
-        assertTrue("start reported: " + started, started.contains("of 1 start requests"));
-        service.get().releaseServices();
-        assertNull("a vendor service is never stopped", shadowOf(app).getNextStoppedService());
-        assertTrue("started service stays listed", RecorderService.startedServices().contains("com.vendor.launcher"));
+        assertNull("no service is ever stopped", shadowOf(app).getNextStoppedService());
         service.get().launchLater("com.zjinnova.zlink", 5000);
         assertTrue("pending launch can be cancelled", service.get().cancelLaunch());
         assertFalse("nothing left to cancel", service.get().cancelLaunch());
         assertTrue("radio command never reaches another app", service.get().runTransport("session_next", "com.vendor.dabradio").startsWith("Not sent"));
         assertTrue("home state lists the default", Scan.homeState(app).contains("default home"));
+        shadowOf(app.getSystemService(NotificationManager.class)).setNotificationListenerAccessGranted(
+                new ComponentName(app, ProbeNotificationListener.class), false);
+        assertTrue("missing access named", service.get().runTransport("session_next", "com.vendor.dabradio").contains("notification access is missing"));
         idleFor(Duration.ofSeconds(3));
         service.destroy();
         Report.flush();
@@ -367,6 +349,20 @@ public class SmokeTest {
         assertTrue("frequency kept", timeline.contains("freq=10450"));
         assertFalse("address redacted", timeline.contains("AA:BB:CC:DD:EE:FF"));
         assertNoCrash();
+    }
+
+    @Test
+    public void outboxKeepsTheNewestFive() throws Exception {
+        for (int i = 0; i < 7; i++) {
+            File zip = new File(app.getCacheDir(), "dynavin-probe-report-2026120" + i + ".zip");
+            Files.write(zip.toPath(), ("report " + i).getBytes(StandardCharsets.UTF_8));
+            Uploader.queue(app, zip);
+        }
+        File[] waiting = Uploader.waiting(app);
+        assertEquals(5, waiting.length);
+        assertEquals("oldest dropped first", "dynavin-probe-report-20261202.zip", waiting[0].getName());
+        File[] parts = Uploader.outbox(app).listFiles((d, n) -> n.endsWith(".part"));
+        assertEquals("no partial copies left", 0, parts.length);
     }
 
     private void assertNoCrash() throws Exception {

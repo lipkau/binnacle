@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.FeatureInfo;
@@ -143,6 +144,27 @@ final class Scan {
         return s.toString();
     }
 
+    /**
+     * Where the unit's own signal bars and battery could come from: a SIM in the unit, or the unit's battery. If neither
+     * exists, the Dynavin top bar shows the phone's values over Bluetooth, which the recorder logs as AG_EVENT.
+     */
+    static String statusBar(Context c) {
+        StringBuilder s = new StringBuilder();
+        Intent battery = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        line(s, "unit battery", battery == null ? "none" : Dump.intent(battery));
+        android.telephony.TelephonyManager t = c.getSystemService(android.telephony.TelephonyManager.class);
+        if (t == null) {
+            line(s, "telephony", "none");
+            return s.toString();
+        }
+        line(s, "phone type", String.valueOf(t.getPhoneType()));
+        line(s, "sim state", String.valueOf(t.getSimState()));
+        line(s, "network operator", t.getNetworkOperatorName());
+        android.telephony.SignalStrength signal = t.getSignalStrength();
+        line(s, "signal level (0-4)", signal == null ? "none" : String.valueOf(signal.getLevel()));
+        return s.toString();
+    }
+
     private static String system(Context c) {
         StringBuilder s = new StringBuilder();
         PackageManager pm = c.getPackageManager();
@@ -193,6 +215,7 @@ final class Scan {
         part(s, "Media browser services", () -> appendResolved(s, pm.queryIntentServices(
                 new Intent(MediaBrowserService.SERVICE_INTERFACE), PackageManager.MATCH_ALL)));
         part(s, "Calls", () -> s.append(calls(c)));
+        part(s, "Status bar sources", () -> s.append(statusBar(c)));
         part(s, "Media button receivers", () -> appendResolved(s, pm.queryBroadcastReceivers(
                 new Intent(Intent.ACTION_MEDIA_BUTTON), PackageManager.MATCH_ALL)));
         part(s, "Music apps", () -> appendResolved(s, pm.queryIntentActivities(

@@ -341,6 +341,9 @@ public final class RecorderService extends Service {
                 BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED, BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED,
                 "android.bluetooth.a2dp-sink.profile.action.CONNECTION_STATE_CHANGED",
                 "android.bluetooth.headsetclient.profile.action.CONNECTION_STATE_CHANGED",
+                // The phone's signal bars and battery as the unit gets them over Bluetooth, for the launcher's top bar.
+                "android.bluetooth.headsetclient.profile.action.AG_EVENT",
+                "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED",
                 "android.bluetooth.avrcp-controller.profile.action.CONNECTION_STATE_CHANGED",
                 UsbManager.ACTION_USB_DEVICE_ATTACHED, UsbManager.ACTION_USB_DEVICE_DETACHED,
                 UsbManager.ACTION_USB_ACCESSORY_ATTACHED, UsbManager.ACTION_USB_ACCESSORY_DETACHED, "android.hardware.usb.action.USB_STATE",

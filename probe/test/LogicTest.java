@@ -18,6 +18,8 @@ public final class LogicTest {
         check("local number masked", Redact.text("from 0170/1234567").equals("from <number>"));
         check("address kept", Redact.text("ip 192.168.43.1").equals("ip 192.168.43.1"));
         check("caller key redacted", "<redacted>".equals(Redact.value("caller_name", "Anna")));
+        // The Bluetooth AG_EVENT broadcast carries the phone's own number here.
+        check("subscriber key redacted", "<redacted>".equals(Redact.value("android.bluetooth.headsetclient.extra.SUBSCRIBER_INFO", "anna")));
         check("message key redacted", "<redacted>".equals(Redact.value("msg_body", "hi")));
         check("message key redacted outside a drive", "<redacted>".equals(Redact.value("msg_VehicleSpeed", "62")));
         check("measurement key", Redact.measurementKey("odometer_m") && Redact.measurementKey("gps_lat") && Redact.measurementKey("eventTimestamp"));

@@ -6,7 +6,8 @@ server. [`usb-stick/INSTALL.txt`](usb-stick/INSTALL.txt) is the installation gui
 APK.
 
 The report contains installed app names, system settings, connection events, station names, the phones' Bluetooth
-names and the state of the unit's Wi-Fi (without network names). Bluetooth addresses are shortened, and serial numbers,
+names, the state of the unit's Wi-Fi (without network names), and the connected phone's signal level, battery level and
+mobile network name as the unit receives them. Bluetooth addresses are shortened, and serial numbers, subscriber numbers,
 notification texts and messages are left out.
 
 The optional drive test needs precise location. It adds `drives/*.tsv` with the GPS position, speed and distance next to

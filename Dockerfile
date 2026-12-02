@@ -13,8 +13,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/server /server
 # Named volumes inherit this ownership, so the non-root user can store reports.
 COPY --from=build --chown=65532:65532 /out/data /data
-# The released APK is part of the image: uploads can never change what the unit is offered.
-COPY releases/ /releases/
+# /releases is mounted read-only from the coding host, where probe/release.sh writes each build.
 ENV ADDR=:8080 DATA_DIR=/data RELEASES_DIR=/releases
 EXPOSE 8080
 VOLUME /data

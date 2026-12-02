@@ -23,21 +23,18 @@ const (
 type server struct {
 	cfg      config
 	log      *slog.Logger
-	release  *release
+	releases *releases
 	reports  *reportStore
 	failures *failureLimiter
 }
 
 func newServer(cfg config, log *slog.Logger) (*server, error) {
-	rel, err := loadRelease(cfg.releasesDir)
-	if err != nil {
-		return nil, err
-	}
 	reports, err := newReportStore(cfg, log)
 	if err != nil {
 		return nil, err
 	}
-	return &server{cfg: cfg, log: log, release: rel, reports: reports, failures: newFailureLimiter()}, nil
+	rel := &releases{dir: cfg.releasesDir, log: log, stamp: "unread"}
+	return &server{cfg: cfg, log: log, releases: rel, reports: reports, failures: newFailureLimiter()}, nil
 }
 
 func (s *server) routes() http.Handler {

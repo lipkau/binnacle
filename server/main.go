@@ -70,7 +70,7 @@ func main() {
 		defer cancel()
 		_ = httpServer.Shutdown(shutdown)
 	}()
-	log.Info("listening", "addr", cfg.addr, "release", srv.release.describe())
+	log.Info("listening", "addr", cfg.addr, "release", srv.releases.get().describe())
 	if err := httpServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Error("serve", "error", err)
 		os.Exit(1)

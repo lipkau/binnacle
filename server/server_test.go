@@ -322,21 +322,36 @@ func TestRefusesAReleaseThatCannotInstall(t *testing.T) {
 	}
 }
 
-// TestShippedRelease checks the release that goes into the image, so a wrong APK fails CI instead of the server.
-func TestShippedRelease(t *testing.T) {
-	dir := filepath.Join("..", "releases")
-	if _, err := os.Stat(filepath.Join(dir, "update.json")); os.IsNotExist(err) {
-		t.Skip("no release yet")
+func TestNewBuildsAreOfferedWithoutARestart(t *testing.T) {
+	cfg := testConfig(t)
+	s := newTestServer(t, cfg)
+	if w := do(s, http.MethodGet, "/v1/update", testKey, nil); w.Code != http.StatusNotFound {
+		t.Fatalf("empty folder: %d", w.Code)
 	}
-	rel, err := loadRelease(dir)
-	if err != nil {
+	apk := fakeAPK(t, []byte("certificate"))
+	for _, version := range []int{4, 5} {
+		writeRelease(t, cfg.releasesDir, apk, version)
+		// A new file in the same nanosecond would look unchanged; real publishes are seconds apart.
+		later := time.Now().Add(time.Duration(version) * time.Second)
+		_ = os.Chtimes(filepath.Join(cfg.releasesDir, "update.json"), later, later)
+		var u update
+		w := do(s, http.MethodGet, "/v1/update", testKey, nil)
+		if err := json.Unmarshal(w.Body.Bytes(), &u); err != nil || u.VersionCode != version {
+			t.Fatalf("version %d: %d %s", version, w.Code, w.Body)
+		}
+		if w := do(s, http.MethodGet, fmt.Sprintf("/v1/apk/%d", version), testKey, nil); w.Code != http.StatusOK {
+			t.Fatalf("apk %d: %d", version, w.Code)
+		}
+	}
+
+	// A broken publish is withheld, not served and not fatal.
+	if err := os.WriteFile(filepath.Join(cfg.releasesDir, apkName(5)), []byte("truncated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if e.Name() != "update.json" && e.Name() != apkName(rel.info.VersionCode) && e.Name() != ".gitkeep" {
-			t.Errorf("%s: releases/ holds only update.json and the APK it names", e.Name())
-		}
+	later := time.Now().Add(time.Minute)
+	_ = os.Chtimes(filepath.Join(cfg.releasesDir, "update.json"), later, later)
+	if w := do(s, http.MethodGet, "/v1/update", testKey, nil); w.Code != http.StatusNotFound {
+		t.Fatalf("broken release: %d", w.Code)
 	}
 }
 

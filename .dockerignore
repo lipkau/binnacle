@@ -1,5 +1,4 @@
-# Only the server and the release it offers go into the image.
+# Only the server goes into the image.
 *
 !server/
-!releases/
 server/*_test.go

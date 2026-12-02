@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -25,7 +27,7 @@ var probeCert = probeCertSHA256
 
 const probeCertSHA256 = "7fbcacec103e84ed495a321ae4b6d3e8d1547c6ef4455894bb1b5a406d650481"
 
-// update is releases/update.json, written by probe/release.sh and served to the unit as it is.
+// update is update.json in the releases folder, written by probe/release.sh and served to the unit as it is.
 type update struct {
 	Package     string `json:"package"`
 	VersionCode int    `json:"versionCode"`
@@ -46,8 +48,7 @@ func apkName(versionCode int) string {
 	return fmt.Sprintf("car-probe-%d.apk", versionCode)
 }
 
-// loadRelease reads and checks the release baked into the image. No update.json means there is nothing to offer.
-// A release that fails a check stops the server, so a broken APK is never offered to the unit.
+// loadRelease reads and checks the release in dir. No update.json means there is nothing to offer.
 func loadRelease(dir string) (*release, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "update.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -86,6 +87,40 @@ func loadRelease(dir string) (*release, error) {
 	return &release{info: u, apk: apk, modTime: info.ModTime()}, nil
 }
 
+// releases watches the releases folder, which probe/release.sh writes on the coding host and the server mounts
+// read-only. A new build is offered on the next request; one that fails a check is never offered.
+type releases struct {
+	dir string
+	log *slog.Logger
+
+	mu      sync.Mutex
+	stamp   string
+	current *release
+}
+
+// get returns the release to offer, re-reading the folder when update.json has changed since the last request.
+func (r *releases) get() *release {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	stamp := ""
+	if info, err := os.Stat(filepath.Join(r.dir, "update.json")); err == nil {
+		stamp = fmt.Sprintf("%d %d", info.ModTime().UnixNano(), info.Size())
+	}
+	if stamp == r.stamp {
+		return r.current
+	}
+	r.stamp = stamp
+	rel, err := loadRelease(r.dir)
+	if err != nil {
+		r.log.Error("release refused; offering none", "error", err)
+		rel = nil
+	} else {
+		r.log.Info("release", "version", rel.describe())
+	}
+	r.current = rel
+	return rel
+}
+
 func (r *release) describe() string {
 	if r == nil {
 		return "none"
@@ -94,22 +129,24 @@ func (r *release) describe() string {
 }
 
 func (s *server) handleUpdate(w http.ResponseWriter, _ *http.Request) {
-	if s.release == nil {
+	rel := s.releases.get()
+	if rel == nil {
 		writeError(w, http.StatusNotFound, "no release")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.release.info)
+	writeJSON(w, http.StatusOK, rel.info)
 }
 
 func (s *server) handleAPK(w http.ResponseWriter, r *http.Request) {
+	rel := s.releases.get()
 	code, err := strconv.Atoi(r.PathValue("versionCode"))
-	if s.release == nil || err != nil || code != s.release.info.VersionCode {
+	if rel == nil || err != nil || code != rel.info.VersionCode {
 		writeError(w, http.StatusNotFound, "no such version")
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+apkName(code)+`"`)
-	http.ServeContent(w, r, "", s.release.modTime, bytes.NewReader(s.release.apk))
+	http.ServeContent(w, r, "", rel.modTime, bytes.NewReader(rel.apk))
 }
 
 // apkCertSHA256 returns the SHA-256 of the first signer's certificate from the APK Signature Scheme v2 or v3 block.

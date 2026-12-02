@@ -36,7 +36,7 @@ Reports are opaque files: the server never unpacks or opens them. It deletes the
 | `RETENTION_DAYS`      | `90`        | Age at which a report is deleted.                                                                                                                                   |
 | `ADDR`                | `:8080`     | Listen address.                                                                                                                                                     |
 | `DATA_DIR`            | `/data`     | Holds `reports/` and `incoming/` (uploads in progress). Must be writable by UID 65532.                                                                              |
-| `RELEASES_DIR`        | `/releases` | The release built into the image.                                                                                                                                   |
+| `RELEASES_DIR`        | `/releases` | Holds `update.json` and the APK it names, written by `probe/release.sh`. Re-read when `update.json` changes; a build that fails its checks is not offered.          |
 
 Make a device key and its hash with:
 

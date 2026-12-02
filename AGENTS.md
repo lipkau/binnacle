@@ -12,8 +12,11 @@ covers the tools, the signing key and releases. Never run `probe/build.sh` witho
 
 ## Rules
 
-- Never commit the signing key (`probe/signing/probe.keystore`). The only signed APK in git is the release in
-  `releases/`, written by `probe/release.sh`. An APK signed with any other key can't update the app on the unit.
+- Never commit the signing key (`probe/signing/probe.keystore`) or a signed APK. An APK signed with any other key
+  can't update the app on the unit.
+- `probe/release.sh` offers a build to the unit within a minute: the server reads `~/car-probe-releases` on this
+  host directly. Run it when the owner asks for a build, after `compile.sh` and the logic checks pass and the change
+  is committed and pushed. Never run it with uncommitted changes, and never edit the releases folder by hand.
 - Reports can contain routes, phone names and other personal details. Never commit one, and never paste one into an
   issue or pull request.
 - Nothing here may change the unit's own software. Don't install Dynavin's updates as part of a test.

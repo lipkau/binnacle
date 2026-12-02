@@ -23,12 +23,11 @@ jobs:
       contents: read
       pull-requests: read
     with:
-      # Everything that ends up in the image, including the APK the unit is offered.
+      # Everything that ends up in the image.
       paths: |
         Dockerfile
         .dockerignore
         server/
-        releases/
 
   checks:
     name: Lint
@@ -83,7 +82,6 @@ jobs:
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
-      # Also checks the APK in releases/ against update.json and the pinned certificate.
       - run: go test ./...
 
   image:

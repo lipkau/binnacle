@@ -1,16 +1,29 @@
 # dynavin
 
 Software for one Dynavin D10 Premium head unit (D10-DF56, Android 14) in the owner's car. `probe/` is Car Probe, a
-diagnostic Android app (Java, no Gradle) whose reports decide what the planned launcher can do.
+diagnostic Android app (Java, no Gradle) whose reports decide what the planned launcher can do. `server/` is the
+probe server (Go, standard library only) that collects the unit's reports and offers Car Probe updates.
 
 ## Validate
 
-`npm ci && npm run lint` checks the Markdown. [CONTRIBUTING.md](CONTRIBUTING.md) covers the app and its signing key.
+Run `npm ci && npm run lint`, `probe/compile.sh && probe/test/run-tests.sh` and, in `server/`,
+`gofmt -l . && go vet ./... && go test ./...` before committing; CI runs the same. [CONTRIBUTING.md](CONTRIBUTING.md)
+covers the tools, the signing key and releases. Never run `probe/build.sh` without the original key in place.
 
 ## Rules
 
-- Never commit the signing key (`probe/signing/probe.keystore`) or a signed APK. An APK signed with any other key
-  can't update the app on the unit.
+- Never commit the signing key (`probe/signing/probe.keystore`). The only signed APK in git is the release in
+  `releases/`, written by `probe/release.sh`. An APK signed with any other key can't update the app on the unit.
 - Reports can contain routes, phone names and other personal details. Never commit one, and never paste one into an
   issue or pull request.
 - Nothing here may change the unit's own software. Don't install Dynavin's updates as part of a test.
+- The server is reachable from the internet. Keep it unable to list, read or delete reports over HTTP, never unpack
+  or open an upload, and never let it send the unit anything but an update the user installs.
+- The device key must never be in git, in the APK or in a report.
+
+## Images
+
+CI publishes `ghcr.io/lipkau/dynavin`; `.github/workflows/ci.yml` defines the tags. For pull requests that change the
+image, explain the effect on the unit and apply exactly one of `release:patch`, `release:minor` or `release:major`
+when opening the pull request. If the level is unclear, ask and leave it unlabeled. This repository only publishes
+images. The deployment lives in `lipkau/docker.config`.

@@ -7,7 +7,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Pull requests cancel superseded runs.
+# Pull requests cancel superseded runs. Releases promote the image built on main.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
@@ -16,8 +16,23 @@ permissions:
   contents: read
 
 jobs:
+  release-check:
+    name: Classify release changes
+    uses: lipkau/gh-tools/.github/workflows/release-check.yml@921da4ce45fe4c7523673815d14b6fd04372d19c # container-image/v2.0.1
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      # Everything that ends up in the image, including the APK the unit is offered.
+      paths: |
+        Dockerfile
+        .dockerignore
+        server/
+        releases/
+
   checks:
     name: Lint
+    needs: release-check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,6 +46,7 @@ jobs:
 
   probe:
     name: Car Probe
+    needs: release-check
     runs-on: ubuntu-latest
     env:
       # Holds only the Robolectric downloads here: the JDK and SDK come from the steps below.
@@ -51,11 +67,63 @@ jobs:
       - run: probe/compile.sh
       - run: probe/test/run-tests.sh
 
+  server:
+    name: Server
+    needs: release-check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      # Also checks the APK in releases/ against update.json and the pinned certificate.
+      - run: go test ./...
+
+  image:
+    name: Image
+    if: github.ref_type != 'tag'
+    needs: [checks, server, release-check]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && github.run_id || 'ghcr-publish' }}
+      queue: max
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      # The Dockerfile cross-compiles, so arm64 needs no emulation.
+      - uses: lipkau/gh-tools/actions/container-image@921da4ce45fe4c7523673815d14b6fd04372d19c # container-image/v2.0.1
+        id: image
+        with:
+          latest: main
+
+  release:
+    name: Release image
+    if: github.ref == 'refs/heads/main'
+    needs: [image, release-check]
+    uses: lipkau/gh-tools/.github/workflows/release-container.yml@921da4ce45fe4c7523673815d14b6fd04372d19c # container-image/v2.0.1
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: read
+    with:
+      digest: ${{ needs.image.outputs.digest }}
+      paths: ${{ needs.release-check.outputs.paths }}
+
   # The only check a main branch ruleset would require. Add every new job to `needs`.
   ci-result:
     name: CI result
     if: always()
-    needs: [checks, probe]
+    needs: [release-check, checks, probe, server, image, release]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job passed or was skipped

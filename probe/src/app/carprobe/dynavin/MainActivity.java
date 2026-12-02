@@ -422,6 +422,12 @@ public final class MainActivity extends Activity {
         liveKey = status();
         answer("button_home", "What did the Home button open?", "New home app", "Dynavin home", "Something else");
         answer("button_extra", "Did the extra button open Z-Link?", "Yes", "No");
+        heading("Microphone in the top bar");
+        body("With only Bluetooth connected, tap the microphone at the top left of the Dynavin home screen, then come back here. "
+                + "Repeat it while Z-Link shows Android Auto.");
+        answer("mic_bluetooth", "With only Bluetooth, what did it open?", "Phone app", "Voice assistant", "Nothing", "Something else");
+        answer("mic_zlink", "With Android Auto, what did it open?", "Assistant", "Phone app", "Nothing", "Something else");
+        answer("top_bar_values", "Do the Dynavin top bar's signal bars and battery match the phone's?", "Yes", "No", "No phone connected");
     }
 
     private void stepPhones() {

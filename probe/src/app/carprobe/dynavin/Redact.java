@@ -16,7 +16,7 @@ final class Redact {
     private static final Pattern PHONE = Pattern.compile("(?<![\\w.])\\+?\\(?\\d[\\d ()/-]{6,}\\d(?![\\w.])");
     /** Keys whose values identify people, accounts or devices, whatever their type. */
     private static final Pattern PRIVATE_KEY = Pattern.compile(
-            "(?i)(serial|imei|imsi|meid|iccid|android_?id|passw|psk|token|secret|ssid|mac_?addr|bt_?addr|"
+            "(?i)(serial|imei|imsi|subscriber|meid|iccid|android_?id|passw|psk|token|secret|ssid|mac_?addr|bt_?addr|"
                     + "address|contact|account|e?mail|sms|mms|phone_?number|msisdn|caller|callee|incoming_?number|dial|peer|display_?name)");
     /**
      * Keys whose text may be a message, but whose numbers are often vehicle data, as in msg_VehicleSpeed or bodySpeed.

@@ -7,7 +7,8 @@ Software for the Dynavin D10 Premium head unit in a VW Sharan 7N.
 - `server/`: the probe server at `https://probe.services.lipkau.net`. It collects the reports the unit uploads and
   offers Car Probe updates.
 
-The launcher itself comes later, once the probe's reports show what the unit allows.
+The launcher itself comes later, once the probe's reports show what the unit allows. It shows the information Dynavin's
+home screen does, not its layout or look: the goal is a futuristic, minimalist cockpit.
 
 ## Probe server
 

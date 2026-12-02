@@ -12,6 +12,8 @@ android-34. Point `JAVA_HOME` and `ANDROID_HOME` at them, or set `CAR_TOOLS` to 
 - `probe/test/run-tests.sh` runs `test/LogicTest.java` and the Robolectric `test/SmokeTest.java` against the last
   compile. The first run downloads Maven, Robolectric 4.13 and JUnit into `$CAR_TOOLS/robolectric`.
 - `probe/build.sh` compiles and signs `probe/dist/car-probe.apk`.
+- `probe/release.sh "<notes>"` builds the committed source and offers it to the unit (see
+  [Offering a build to the unit](#offering-a-build-to-the-unit)).
 
 ### The signing key
 
@@ -22,3 +24,36 @@ settings and permissions.
 
 The key is never in git. The master copy is in 1Password. `build.sh` reads `probe/signing/probe.keystore`, or the
 file that `CAR_PROBE_KEYSTORE` names. Keep the working copy readable only by you (`chmod 600`).
+
+### Offering a build to the unit
+
+The probe server mounts `~/car-probe-releases` on the coding host read-only and re-reads it on each update check, so
+a build reaches the unit without an image or a deployment. This is for working in the car: change, build, install,
+test, within a minute or two.
+
+1. Commit the change. `release.sh` refuses uncommitted changes in `probe/`, so every APK maps to a commit; its version
+   name ends in that commit.
+2. Run `probe/release.sh "<what changed>"`. It signs with the original key (via `build.sh`), gives the build the next
+   version code, and writes the APK and `update.json` into the folder, each renamed into place.
+3. On the unit, step 1: "I'm parked: check for updates", then install. Android asks for confirmation every time.
+
+The server checks every build against its `update.json` and the pinned certificate, and offers nothing if one fails.
+Raise `versionName` in the manifest for a new feature release; the build numbers count on from there.
+
+## Server
+
+The server is Go with only the standard library, in `server/`.
+
+```sh
+cd server
+gofmt -l . && go vet ./... && go test ./...
+```
+
+Set `CAR_PROBE_APK` to a signed APK to check the certificate parser against it.
+
+## Image releases
+
+Pull requests that change the image (`Dockerfile`, `.dockerignore` or `server/`) need exactly one label:
+`release:patch` for a compatible fix, `release:minor` for a compatible feature, or `release:major` for a change that
+breaks the unit's copy of Car Probe, such as a changed API. Car Probe builds don't go through the image. CI releases the image
+when the pull request merges.

@@ -10,8 +10,11 @@ rm -rf "$OUT"
 mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
 
 "$BT/aapt2" compile --dir "$ROOT/res" -o "$OUT/res.zip"
+# release.sh numbers each build: VERSION_CODE and VERSION_NAME replace the manifest's values when set.
+version=()
+[ -z "${VERSION_CODE:-}" ] || version=(--version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --replace-version)
 "$BT/aapt2" link -I "$JAR" --manifest "$ROOT/AndroidManifest.xml" --java "$OUT/gen" \
-  --min-sdk-version 29 --target-sdk-version 34 -o "$OUT/unsigned.apk" "$OUT/res.zip"
+  --min-sdk-version 29 --target-sdk-version 34 "${version[@]}" -o "$OUT/unsigned.apk" "$OUT/res.zip"
 
 find "$ROOT/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -d "$OUT/classes" @"$OUT/sources.txt"

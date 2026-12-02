@@ -1,0 +1,4 @@
+# Only the server goes into the image.
+*
+!server/
+server/*_test.go

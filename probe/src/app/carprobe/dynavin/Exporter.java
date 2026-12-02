@@ -31,7 +31,8 @@ final class Exporter {
     /** All app files together, so a report stays small enough to upload and to fit on the stick. */
     static final long MAX_APKS = 200L * 1024 * 1024;
     private static final java.util.regex.Pattern VEHICLE_APP = java.util.regex.Pattern.compile(
-            "vehicle|\\bobd|can_?(bus|box|log)|\\bhud\\b|car_?info|carservice|\\bmcu");
+            // Air (climate) and TestFrame were seen on the unit; climate data there means the unit already reads the CAN bus.
+            "vehicle|\\bobd|can_?(bus|box|log)|\\bhud\\b|car_?info|carservice|\\bmcu|\\bair\\b|climate|hvac|testframe");
 
     private Exporter() {}
 

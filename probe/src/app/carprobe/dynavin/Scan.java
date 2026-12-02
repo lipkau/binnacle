@@ -61,7 +61,7 @@ final class Scan {
     private static final int MAX_ACTIONS = 1600;
     private static final Pattern KEYWORDS = Pattern.compile(
             "radio|tuner|\\bdab|fmradio|\\.fm\\b|zlink|z-link|qlink|carlink|carplay|androidauto|autokit|zjinnova|dynavin|"
-                    + "canbus|canbox|\\bmcu|launcher|menu|phone|dialer|\\bcall|contacts|\\bhud\\b|obd|vehicle|cluster|meter|instrument|dashboard|kombi|\\bipc|\\bmfd|bluetooth|btphone|carservice|vehicle|steering|\\bswc|gearhead|canlog|\\bcan\\b|\\bair\\b|speed|fuel|trip");
+                    + "canbus|canbox|\\bmcu|launcher|menu|phone|dialer|\\bcall|contacts|\\bhud\\b|obd|vehicle|cluster|meter|instrument|dashboard|kombi|\\bipc|\\bmfd|bluetooth|btphone|carservice|vehicle|steering|\\bswc|gearhead|canlog|\\bcan\\b|\\bair\\b|climate|hvac|testframe|\\bsat\\b|speed|fuel|trip");
     /** Broadcast names kept first when there are more than the limit. */
     private static final Pattern CAR_ACTION = Pattern.compile(
             "(?i)can(bus|box|_)|obd|vehicle|speed|rpm|fuel|consum|mileage|odometer|trip|range|car_?info|mcu|radio|tuner|zlink");

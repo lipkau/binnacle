@@ -73,9 +73,6 @@ public final class RecorderService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<BroadcastReceiver> receivers = new ArrayList<>();
     private final List<BroadcastReceiver> vendorReceivers = new ArrayList<>();
-    private final List<ServiceConnection> bound = new ArrayList<>();
-    /** Services sent a start command. They are never stopped: Dynavin may have been running them already. */
-    private static final Set<String> STARTED = Collections.synchronizedSet(new LinkedHashSet<>());
     private volatile Runnable pendingLaunch;
     private volatile Drive drive;
     private final Runnable driveLimit = () -> endDrive("2 hour limit");
@@ -197,7 +194,6 @@ public final class RecorderService extends Service {
         for (BroadcastReceiver r : receivers) safe("unregister", () -> unregisterReceiver(r));
         receivers.clear();
         unregisterVendorReceivers();
-        releaseServices();
         safe("media", media::detach);
         if (playbackCallback != null) safe("audio", () -> audio.unregisterAudioPlaybackCallback(playbackCallback));
         if (deviceCallback != null) safe("audio", () -> audio.unregisterAudioDeviceCallback(deviceCallback));
@@ -261,6 +257,8 @@ public final class RecorderService extends Service {
             default:
                 break;
         }
+        // Without notification access Android hides every media session, so "no session" would be wrong.
+        if (!Perms.notificationAccess(this)) return "Not sent: notification access is missing (step 1)";
         MediaController c = media.pick(radioPackage);
         if (c == null) return "Not sent: the radio app has no media session (active: " + media.activePackages() + ")";
         MediaController.TransportControls controls = c.getTransportControls();
@@ -303,80 +301,6 @@ public final class RecorderService extends Service {
     }
 
     /** Exported services of a package that this app may reach. */
-    List<ComponentName> reachableServices(String pkg) {
-        List<ComponentName> found = new ArrayList<>();
-        try {
-            PackageInfo p = getPackageManager().getPackageInfo(pkg, PackageManager.GET_SERVICES);
-            if (p.services == null) return found;
-            for (ServiceInfo s : p.services) {
-                if (!s.exported || !s.enabled) continue;
-                if (s.permission != null && checkSelfPermission(s.permission) != PackageManager.PERMISSION_GRANTED) continue;
-                found.add(new ComponentName(pkg, s.name));
-            }
-        } catch (Throwable t) {
-            Report.error("services of " + pkg, t);
-        }
-        return found;
-    }
-
-    /**
-     * Disconnects the previous trial first. A service that was sent a start command cannot be undone safely and may
-     * still be running, so the timeline lists those with every trial. The result only says whether Android accepted
-     * the request; the timeline shows whether the service then actually connected.
-     */
-    String wake(List<ComponentName> services, boolean bind) {
-        releaseServices();
-        if (!STARTED.isEmpty()) Report.event("WAKE", "sent a start command earlier, may still be running: " + startedServices());
-        int accepted = 0;
-        for (ComponentName name : services) {
-            String label = name.flattenToShortString();
-            try {
-                if (bind) {
-                    ServiceConnection connection = new ServiceConnection() {
-                        @Override public void onServiceConnected(ComponentName n, IBinder b) { Report.event("WAKE", "connected " + label); }
-                        @Override public void onServiceDisconnected(ComponentName n) { Report.event("WAKE", "disconnected " + label); }
-                        @Override public void onNullBinding(ComponentName n) { Report.event("WAKE", "running, but offers no connection: " + label); }
-                        @Override public void onBindingDied(ComponentName n) { Report.event("WAKE", "binding died " + label); }
-                    };
-                    boolean ok = bindService(new Intent().setComponent(name), connection, Context.BIND_AUTO_CREATE);
-                    Report.event("WAKE", "bind request " + label + " accepted=" + ok);
-                    if (ok) {
-                        bound.add(connection);
-                        accepted++;
-                    } else {
-                        safe("unbind", () -> unbindService(connection));
-                    }
-                } else {
-                    ComponentName result = startService(new Intent().setComponent(name));
-                    Report.event("WAKE", "start request " + label + " accepted=" + (result != null));
-                    if (result != null) {
-                        STARTED.add(label);
-                        accepted++;
-                    }
-                }
-            } catch (Throwable t) {
-                Report.event("WAKE", (bind ? "bind " : "start ") + label + " refused: " + t);
-            }
-        }
-        return "Android accepted " + accepted + " of " + services.size() + (bind ? " connection requests" : " start requests");
-    }
-
-    static String startedServices() {
-        synchronized (STARTED) {
-            return String.join(", ", STARTED);
-        }
-    }
-
-    /**
-     * Closes Car Probe's own connections. It must not call stopService(): that would also stop a service Dynavin
-     * had started itself, and could take down the display or the CAN link.
-     */
-    void releaseServices() {
-        for (ServiceConnection c : bound) safe("unbind", () -> unbindService(c));
-        if (!bound.isEmpty()) Report.event("WAKE", "released " + bound.size() + " connections");
-        bound.clear();
-    }
-
     /** Opens an app after a delay, unless cancelled because Car Probe came back to the front first. */
     void launchLater(String pkg, long delayMs) {
         cancelLaunch();

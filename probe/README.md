@@ -1,14 +1,24 @@
 # Car Probe
 
 A diagnostic app for the Dynavin D10 Premium. It finds out how far a custom home screen can control the radio, Z-Link
-and the phone connection. It guides you through the tests in the car and saves a report to a USB stick.
-[`usb-stick/INSTALL.txt`](usb-stick/INSTALL.txt) is the installation guide that goes on the stick next to the APK.
+and the phone connection. It guides you through the tests in the car and saves a report to a USB stick and to the probe
+server. [`usb-stick/INSTALL.txt`](usb-stick/INSTALL.txt) is the installation guide that goes on the stick next to the
+APK.
 
-The app has no internet permission. The report contains installed app names, system settings, connection events,
-station names and the phones' Bluetooth names. The optional drive test needs precise location. It adds `drives/*.tsv`
-with GPS speed, distance, the start time and the numbers the unit exposes. Positions are never written. During a drive,
-`DriveFilter` drops text and rounds decimals to one place, and the timeline keeps only a few event types until the user
-taps "I'm parked", even after a restart. Bluetooth addresses are shortened, and serial numbers, notification texts and
-messages are left out.
+The report contains installed app names, system settings, connection events, station names, the phones' Bluetooth
+names and the state of the unit's Wi-Fi (without network names). Bluetooth addresses are shortened, and serial numbers,
+notification texts and messages are left out.
+
+The optional drive test needs precise location. It adds `drives/*.tsv` with the GPS position, speed and distance next to
+every number the unit exposes, with their units and as precise as the unit sends them. Text from the unit, such as
+street names or messages, is left out, and so are values under keys that name contacts, accounts or phone numbers. Raw
+data can still contain some, so keep reports private. Until the user taps "I'm parked", even after a restart, the
+timeline keeps only a few event types. Outside the drive file, positions and places are removed.
+
+Car Probe uses the internet only when you tap a button for it: uploading reports and checking for updates on
+`https://probe.services.lipkau.net`. Both need the device key, which is entered once in step 13 and never goes into a
+report. Every saved report waits in an outbox until the server confirms it has exactly that file. Updates are checked
+against their checksum, version and signing certificate before Android asks you to install them. The server can't send
+the unit anything else.
 
 [CONTRIBUTING.md](../CONTRIBUTING.md#car-probe) covers building and testing.

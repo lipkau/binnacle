@@ -232,7 +232,8 @@ public class SmokeTest {
         Report.event("MEDIA", "Hauptweg");
         find(root, "I'm parked: finish the drive").performClick();
         assertTrue("cannot finish while moving", service.get().driveRunning());
-        idleFor(Duration.ofSeconds(5));
+        // Long enough to stop counting as moving (3 s) and for the 2-second check to call the signal lost (5 s).
+        idleFor(Duration.ofSeconds(8));
         find(root, "I'm parked: finish the drive").performClick();
         idle();
         assertFalse("drive ended", service.get().driveRunning());

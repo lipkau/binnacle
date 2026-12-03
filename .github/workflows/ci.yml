@@ -3,13 +3,14 @@ name: CI
 on:
   # No path filter: the required `CI result` check must report on every pull request.
   pull_request:
+  # Renovate merges its tested renovate/ branches without a PR (automergeType: branch).
   push:
-    branches: [main]
+    branches: [main, "renovate/**"]
   workflow_dispatch:
 
-# Pull requests cancel superseded runs. Releases promote the image built on main.
+# Pull requests and Renovate branches cancel superseded runs. Releases promote the image built on main.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ci-${{ (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/renovate/')) && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -18,7 +19,7 @@ permissions:
 jobs:
   release-check:
     name: Classify release changes
-    uses: lipkau/gh-tools/.github/workflows/release-check.yml@921da4ce45fe4c7523673815d14b6fd04372d19c # container-image/v2.0.1
+    uses: lipkau/gh-tools/.github/workflows/release-check.yml@7301a01e9f4bff0b62d44358228685d743e5c295 # container-image/v2.1.0
     permissions:
       contents: read
       pull-requests: read
@@ -99,7 +100,7 @@ jobs:
       digest: ${{ steps.image.outputs.digest }}
     steps:
       # The Dockerfile cross-compiles, so arm64 needs no emulation.
-      - uses: lipkau/gh-tools/actions/container-image@921da4ce45fe4c7523673815d14b6fd04372d19c # container-image/v2.0.1
+      - uses: lipkau/gh-tools/actions/container-image@7301a01e9f4bff0b62d44358228685d743e5c295 # container-image/v2.1.0
         id: image
         with:
           latest: main
@@ -108,7 +109,7 @@ jobs:
     name: Release image
     if: github.ref == 'refs/heads/main'
     needs: [image, release-check]
-    uses: lipkau/gh-tools/.github/workflows/release-container.yml@921da4ce45fe4c7523673815d14b6fd04372d19c # container-image/v2.0.1
+    uses: lipkau/gh-tools/.github/workflows/release-container.yml@7301a01e9f4bff0b62d44358228685d743e5c295 # container-image/v2.1.0
     permissions:
       contents: write
       packages: write

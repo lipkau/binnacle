@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   comment:
-    uses: lipkau/gh-tools/.github/workflows/release-feedback.yml@921da4ce45fe4c7523673815d14b6fd04372d19c # container-image/v2.0.1
+    uses: lipkau/gh-tools/.github/workflows/release-feedback.yml@7301a01e9f4bff0b62d44358228685d743e5c295 # container-image/v2.1.0
     permissions:
       actions: read
       contents: read

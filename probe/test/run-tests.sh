@@ -30,19 +30,19 @@ fi
 
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/logic" "$W/classes/com/android/tools"
-javac -encoding UTF-8 -nowarn -d "$W/logic" "$P"/src/app/carprobe/dynavin/{Redact,DexStrings,DriveFilter,Checks}.java "$P/test/LogicTest.java"
-java -cp "$W/logic" app.carprobe.dynavin.LogicTest "$P/build/dex/classes.dex"
+javac -encoding UTF-8 -nowarn -d "$W/logic" "$P"/src/net/lipkau/binnacle/probe/{Redact,DexStrings,DriveFilter,Checks}.java "$P/test/LogicTest.java"
+java -cp "$W/logic" net.lipkau.binnacle.probe.LogicTest "$P/build/dex/classes.dex"
 
 cat > "$W/classes/com/android/tools/test_config.properties" <<CFG
 android_merged_manifest=$P/AndroidManifest.xml
 android_resource_apk=$P/build/aligned.apk
-android_custom_package=app.carprobe.dynavin
+android_custom_package=net.lipkau.binnacle.probe
 CFG
 CP="$P/build/classes:$(ls "$R"/deps/*.jar | tr '\n' ':')$JAR"
 javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -cp "$CP" -d "$W/classes" "$P/test/SmokeTest.java" 2>&1 | grep -v '^Note' || true
 # Robolectric downloads its Android jar into ~/.m2. A home inside the tools folder keeps that download (and the CI
 # cache) between runs; a fresh home each time fetched it again and ran into Maven Central's rate limit.
 mkdir -p "$R/home"
-java -Xmx1500m -Duser.home="$R/home" -cp "$W/classes:$CP" org.junit.runner.JUnitCore app.carprobe.dynavin.SmokeTest > "$W/smoke.log" 2>&1 \
+java -Xmx1500m -Duser.home="$R/home" -cp "$W/classes:$CP" org.junit.runner.JUnitCore net.lipkau.binnacle.probe.SmokeTest > "$W/smoke.log" 2>&1 \
   && { tail -2 "$W/smoke.log"; } \
   || { grep -v -E '^\s+at (org\.junit|java\.base|jdk\.|sun\.|org\.robolectric\.internal)' "$W/smoke.log" | tail -40; exit 1; }

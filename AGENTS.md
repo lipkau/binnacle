@@ -15,8 +15,8 @@ covers the tools, the signing key and releases. Never run `probe/build.sh` witho
 
 - Never commit the signing key (`probe/signing/probe.keystore`) or a signed APK. An APK signed with any other key
   can't update the app on the unit.
-- Car Probe's package name `app.carprobe.dynavin` is older than the repository's name. Keep it: the unit treats
-  another package name as another app, so it would stop taking updates.
+- Car Probe's package name is `net.lipkau.binnacle.probe`, and the launcher's will be `net.lipkau.binnacle.launcher`.
+  Never change one: the unit treats another package name as another app, so it would stop taking updates.
 - `probe/release.sh` offers a build to the unit within a minute: the server reads `~/car-probe-releases` on this
   host directly. Run it when the owner asks for a build, after `compile.sh` and the logic checks pass and the change
   is committed and pushed. Never run it with uncommitted changes, and never edit the releases folder by hand.

@@ -1,4 +1,4 @@
-package app.carprobe.dynavin;
+package net.lipkau.binnacle.probe;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -355,13 +355,13 @@ public class SmokeTest {
     @Test
     public void outboxKeepsTheNewestFive() throws Exception {
         for (int i = 0; i < 7; i++) {
-            File zip = new File(app.getCacheDir(), "dynavin-probe-report-2026120" + i + ".zip");
+            File zip = new File(app.getCacheDir(), "binnacle-probe-report-2026120" + i + ".zip");
             Files.write(zip.toPath(), ("report " + i).getBytes(StandardCharsets.UTF_8));
             Uploader.queue(app, zip);
         }
         File[] waiting = Uploader.waiting(app);
         assertEquals(5, waiting.length);
-        assertEquals("oldest dropped first", "dynavin-probe-report-20261202.zip", waiting[0].getName());
+        assertEquals("oldest dropped first", "binnacle-probe-report-20261202.zip", waiting[0].getName());
         File[] parts = Uploader.outbox(app).listFiles((d, n) -> n.endsWith(".part"));
         assertEquals("no partial copies left", 0, parts.length);
     }

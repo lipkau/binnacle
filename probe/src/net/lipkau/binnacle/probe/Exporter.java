@@ -1,4 +1,4 @@
-package app.carprobe.dynavin;
+package net.lipkau.binnacle.probe;
 
 import android.content.ContentValues;
 import android.content.Context;
@@ -69,7 +69,7 @@ final class Exporter {
             for (int i = 1; i < old.length; i++) old[i].delete();
         }
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
-        File partial = new File(folder(c), "dynavin-probe-report-" + stamp + ".zip.part");
+        File partial = new File(folder(c), "binnacle-probe-report-" + stamp + ".zip.part");
         // On the writer thread: events that arrive while zipping wait, instead of changing a file half-way through.
         Report.exclusive(() -> {
             try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(partial))) {
@@ -78,7 +78,7 @@ final class Exporter {
             }
             return null;
         });
-        File zip = new File(folder(c), "dynavin-probe-report-" + stamp + ".zip");
+        File zip = new File(folder(c), "binnacle-probe-report-" + stamp + ".zip");
         if (!partial.renameTo(zip)) throw new IOException("Could not finish " + zip.getName());
         return zip;
     }

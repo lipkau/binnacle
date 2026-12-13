@@ -60,6 +60,20 @@ test, within a minute or two.
 The server checks every build against its `update.json` and the pinned certificate, and offers nothing if one fails.
 Raise `versionName` in the manifest for a new feature release; the build numbers count on from there.
 
+### Moving the unit to 2.0
+
+Car Probe 2.0 is `net.lipkau.binnacle.probe`; earlier versions were `app.carprobe.dynavin`. Android treats them as two
+apps, so the old one can't update to 2.0, and the move happens once, by hand:
+
+1. In the old Car Probe, upload or save every report that is still waiting. They stay with the old app.
+2. Deploy a probe server built from this repository's current name (`ghcr.io/lipkau/binnacle`). Older servers offer
+   only `app.carprobe.dynavin`, so 2.0 would find no updates.
+3. Run `probe/build.sh` and copy `probe/dist/car-probe.apk` and `probe/usb-stick/INSTALL.txt` to a USB stick. Install
+   it on the unit. Both apps are installed side by side now.
+4. In Car Probe 2.0, set everything up again: restricted settings and notification access, "install unknown apps",
+   and the device key.
+5. Once 2.0 has uploaded a report, uninstall the old Car Probe under Settings, Apps.
+
 ## Server
 
 The server is Go with only the standard library, in `server/`.

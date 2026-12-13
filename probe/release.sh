@@ -29,7 +29,7 @@ APK="$ROOT/dist/car-probe.apk"
 cert=$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
 [ "$cert" = "$PROBE_CERT" ] || { echo "$APK is signed with $cert, not $PROBE_CERT." >&2; exit 1; }
 badging=$("$BT/aapt2" dump badging "$APK" | head -1)
-[[ $badging == *"name='app.carprobe.dynavin'"*"versionCode='$code'"* ]] || { echo "Unexpected APK: $badging" >&2; exit 1; }
+[[ $badging == *"name='net.lipkau.binnacle.probe'"*"versionCode='$code'"* ]] || { echo "Unexpected APK: $badging" >&2; exit 1; }
 
 mkdir -p "$OUT"
 chmod 755 "$OUT"
@@ -43,7 +43,7 @@ shutil.copyfile(apk, target + ".tmp")
 os.chmod(target + ".tmp", 0o644)
 os.replace(target + ".tmp", target)
 data = open(target, "rb").read()
-update = {"package": "app.carprobe.dynavin", "versionCode": code, "versionName": name,
+update = {"package": "net.lipkau.binnacle.probe", "versionCode": code, "versionName": name,
           "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "certSha256": cert, "notes": notes}
 with open(os.path.join(out, "update.json.tmp"), "w") as f:
     json.dump(update, f, indent=2)

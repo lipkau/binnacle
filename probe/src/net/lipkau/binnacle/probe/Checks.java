@@ -1,4 +1,4 @@
-package app.carprobe.dynavin;
+package net.lipkau.binnacle.probe;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -9,7 +9,7 @@ import java.security.NoSuchAlgorithmException;
 
 /** Checksums and the rules for installing an update. Free of Android classes so it can be tested on a JVM. */
 final class Checks {
-    static final String PACKAGE = "app.carprobe.dynavin";
+    static final String PACKAGE = "net.lipkau.binnacle.probe";
 
     private Checks() {}
 

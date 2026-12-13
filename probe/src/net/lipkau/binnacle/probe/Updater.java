@@ -1,4 +1,4 @@
-package app.carprobe.dynavin;
+package net.lipkau.binnacle.probe;
 
 import android.app.Activity;
 import android.app.PendingIntent;
@@ -21,7 +21,7 @@ import java.io.OutputStream;
  * the app starts one only when the user asked while parked. Nothing installs by itself.
  */
 final class Updater {
-    static final String ACTION_STATUS = "app.carprobe.dynavin.INSTALL_STATUS";
+    static final String ACTION_STATUS = "net.lipkau.binnacle.probe.INSTALL_STATUS";
 
     static volatile String status = "";
     static volatile Checks.Update offered;

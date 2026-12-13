@@ -1,4 +1,4 @@
-package app.carprobe.dynavin;
+package net.lipkau.binnacle.probe;
 
 import android.app.Notification;
 import android.service.notification.NotificationListenerService;

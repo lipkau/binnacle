@@ -1,4 +1,4 @@
-package app.carprobe.dynavin;
+package net.lipkau.binnacle.probe;
 
 import android.Manifest;
 import android.app.Activity;
@@ -649,7 +649,7 @@ public final class MainActivity extends Activity {
         }), dp(64));
         add(button("Allow direct saving to USB", false, v -> open(appSettings(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION))), dp(64));
         note("Use this if the file picker does not open or does not show the stick, then tap Save again. "
-                + "Last resort: open the file manager, go to the Download folder and copy the dynavin-probe-report file to the stick.");
+                + "Last resort: open the file manager, go to the Download folder and copy the binnacle-probe-report file to the stick.");
         add(button("Stop recording", false, v -> stopRecording()), dp(64));
 
         heading("Send to the server");

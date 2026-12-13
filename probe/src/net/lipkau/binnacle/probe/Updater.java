@@ -51,7 +51,7 @@ final class Updater {
         new Thread(() -> {
             try {
                 Checks.Update u = Server.update(Prefs.get(c).getString(Prefs.DEVICE_KEY, null));
-                if (u == null || u.versionCode <= installedVersion(c)) {
+                if (!Checks.isUpdate(u, installedVersion(c))) {
                     status = "Car Probe is up to date.";
                 } else {
                     offered = u;

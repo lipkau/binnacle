@@ -65,14 +65,17 @@ Raise `versionName` in the manifest for a new feature release; the build numbers
 Car Probe 2.0 is `net.lipkau.binnacle.probe`; earlier versions were `app.carprobe.dynavin`. Android treats them as two
 apps, so the old one can't update to 2.0, and the move happens once, by hand:
 
-1. In the old Car Probe, upload or save every report that is still waiting. They stay with the old app.
-2. Deploy a probe server built from this repository's current name (`ghcr.io/lipkau/binnacle`). Older servers offer
-   only `app.carprobe.dynavin`, so 2.0 would find no updates.
+1. Deploy a probe server from `ghcr.io/lipkau/binnacle`. Servers from `ghcr.io/lipkau/dynavin` offer updates only for
+   `app.carprobe.dynavin`. Uploads work the same with both, with the same device key.
+2. In the old Car Probe, upload every report that is still waiting. They stay with the old app.
 3. Run `probe/build.sh` and copy `probe/dist/car-probe.apk` and `probe/usb-stick/INSTALL.txt` to a USB stick. Install
-   it on the unit. Both apps are installed side by side now.
+   it on the unit as INSTALL.txt says. Both apps are installed side by side now, both called Car Probe; step 1 shows
+   the version.
 4. In Car Probe 2.0, set everything up again: restricted settings and notification access, "install unknown apps",
-   and the device key.
-5. Once 2.0 has uploaded a report, uninstall the old Car Probe under Settings, Apps.
+   and the device key. Upload a report.
+5. Uninstall the old Car Probe from its own step 1: "Open Car Probe app info", then Uninstall.
+6. Run `probe/release.sh` for the next 2.x build. Until then the releases folder still describes the old app, and the
+   server offers no update.
 
 ## Server
 

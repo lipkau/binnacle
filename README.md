@@ -10,7 +10,7 @@ stand in front of a ship's helm that holds the compass.)
 - `server/`: the probe server at `https://probe.services.lipkau.net`. It collects the reports the unit uploads and
   offers Car Probe updates.
 
-This project isn't affiliated with Dynavin; the name only says which head unit it runs on.
+This project isn't affiliated with Dynavin.
 
 ## Probe server
 

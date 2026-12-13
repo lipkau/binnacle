@@ -53,6 +53,14 @@ final class Checks {
     }
 
     /**
+     * Whether the server's release updates this app: Car Probe itself, newer than the installed version. A release of
+     * another package, such as the app.carprobe.dynavin that 2.0 replaced, is never offered.
+     */
+    static boolean isUpdate(Update u, long installedVersion) {
+        return u != null && PACKAGE.equals(u.packageName) && u.versionCode > installedVersion;
+    }
+
+    /**
      * Why a downloaded APK must not be installed, or null if it may. It must be exactly the file the server described,
      * Car Probe itself, newer than the installed one, and signed with the installed app's certificate; Android would
      * refuse anything else anyway, but only after the user had been asked.

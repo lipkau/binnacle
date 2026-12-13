@@ -1,14 +1,16 @@
-# dynavin
+# binnacle
 
-Software for the Dynavin D10 Premium head unit in a VW Sharan 7N.
+A dashboard for the car: a futuristic, minimalist cockpit on the head unit of a VW Sharan 7N, a Dynavin D10 Premium
+running Android 14. It shows the information Dynavin's home screen does, not its layout or look. (A binnacle is the
+stand in front of a ship's helm that holds the compass.)
 
+- The launcher, the dashboard itself, comes later, once the probe's reports show what the unit allows.
 - [`probe/`](probe/README.md): Car Probe, the Android app that finds out what a custom home screen on the unit can
   and can't do.
 - `server/`: the probe server at `https://probe.services.lipkau.net`. It collects the reports the unit uploads and
   offers Car Probe updates.
 
-The launcher itself comes later, once the probe's reports show what the unit allows. It shows the information Dynavin's
-home screen does, not its layout or look: the goal is a futuristic, minimalist cockpit.
+This project isn't affiliated with Dynavin.
 
 ## Probe server
 
@@ -50,7 +52,7 @@ To revoke a key, replace `DEVICE_KEY_SHA256` and restart the container.
 
 ### Image
 
-`ghcr.io/lipkau/dynavin`:
+`ghcr.io/lipkau/binnacle` (up to 0.1.1 `ghcr.io/lipkau/dynavin`, the repository's former name):
 
 - `v1.2.3`: an immutable release
 - `latest`, `main`: the newest successful build of `main`

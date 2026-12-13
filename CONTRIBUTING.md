@@ -6,7 +6,7 @@
 
 The app is plain Java built without Gradle. It needs JDK 17 and the Android SDK with build-tools 34.0.0 and platform
 android-34. Point `JAVA_HOME` and `ANDROID_HOME` at them, or set `CAR_TOOLS` to a folder holding `jdk/` and `sdk/`
-(default: `.tools` next to the repository folder).
+(default: `.tools` in the repository folder, which git ignores).
 
 - `probe/compile.sh` compiles the unsigned `probe/build/aligned.apk`. It needs no key.
 - `probe/test/run-tests.sh` runs `test/LogicTest.java` and the Robolectric `test/SmokeTest.java` against the last
@@ -30,6 +30,8 @@ Keep both working copies readable only by you (`chmod 600`). A keystore that `CA
 
 To change the password, copy the key into a new keystore with the new password. The certificate stays the same, so
 updates still install. This works for PKCS12, where `keytool -keypasswd` doesn't:
+
+`keytool` is in the JDK's `bin` folder (`$JAVA_HOME/bin`, or `$CAR_TOOLS/jdk/bin`); put it on your `PATH` first.
 
 ```sh
 cd probe/signing
@@ -57,6 +59,23 @@ test, within a minute or two.
 
 The server checks every build against its `update.json` and the pinned certificate, and offers nothing if one fails.
 Raise `versionName` in the manifest for a new feature release; the build numbers count on from there.
+
+### Moving the unit to 2.0
+
+Car Probe 2.0 is `net.lipkau.binnacle.probe`; earlier versions were `app.carprobe.dynavin`. Android treats them as two
+apps, so the old one can't update to 2.0, and the move happens once, by hand:
+
+1. Deploy a probe server from `ghcr.io/lipkau/binnacle`. Servers from `ghcr.io/lipkau/dynavin` offer updates only for
+   `app.carprobe.dynavin`. Uploads work the same with both, with the same device key.
+2. In the old Car Probe, upload every report that is still waiting. They stay with the old app.
+3. Run `probe/build.sh` and copy `probe/dist/car-probe.apk` and `probe/usb-stick/INSTALL.txt` to a USB stick. Install
+   it on the unit as INSTALL.txt says. Both apps are installed side by side now, both called Car Probe; step 1 shows
+   the version.
+4. In Car Probe 2.0, set everything up again: restricted settings and notification access, "install unknown apps",
+   and the device key. Upload a report.
+5. Uninstall the old Car Probe from its own step 1: "Open Car Probe app info", then Uninstall.
+6. Run `probe/release.sh` for the next 2.x build. Until then the releases folder still describes the old app, and the
+   server offers no update.
 
 ## Server
 

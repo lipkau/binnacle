@@ -1,4 +1,4 @@
-package app.carprobe.dynavin;
+package net.lipkau.binnacle.probe;
 
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -88,6 +88,10 @@ public final class LogicTest {
         check("unannounced version refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 5, "cert"), 3, "cert") != null);
         check("same version refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "cert"), 4, "cert") != null);
         check("other key refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "other"), 3, "cert") != null);
+        check("newer release offered", Checks.isUpdate(update("abc", 100, Checks.PACKAGE, 4, "cert"), 3));
+        check("same version not offered", !Checks.isUpdate(update("abc", 100, Checks.PACKAGE, 4, "cert"), 4));
+        check("old package not offered", !Checks.isUpdate(update("abc", 100, "app.carprobe.dynavin", 9, "cert"), 3));
+        check("no release not offered", !Checks.isUpdate(null, 3));
         check("unknown own key refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "cert"), 3, null) != null);
         check("sha256", Checks.sha256("abc".getBytes()).equals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 

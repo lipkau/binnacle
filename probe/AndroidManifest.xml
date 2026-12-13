@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Never change the package name: the unit treats another package name as another app, so it would stop taking
+     updates. 2.0 moved from app.carprobe.dynavin; see CONTRIBUTING.md. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.carprobe.dynavin"
+    package="net.lipkau.binnacle.probe"
     android:versionCode="4"
-    android:versionName="1.3">
+    android:versionName="2.0">
 
     <!-- Only for the probe server: uploading reports and fetching updates, both started by the user. -->
     <uses-permission android:name="android.permission.INTERNET" />

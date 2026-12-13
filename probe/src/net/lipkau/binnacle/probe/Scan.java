@@ -1,4 +1,4 @@
-package app.carprobe.dynavin;
+package net.lipkau.binnacle.probe;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;

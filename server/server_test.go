@@ -322,6 +322,35 @@ func TestRefusesAReleaseThatCannotInstall(t *testing.T) {
 	}
 }
 
+// A release written before Car Probe moved to net.lipkau.binnacle.probe stays in the folder until the next release.sh.
+func TestOffersNothingForTheOldPackage(t *testing.T) {
+	cfg := testConfig(t)
+	writeRelease(t, cfg.releasesDir, fakeAPK(t, []byte("certificate")), 4)
+	defer resetProbeCert()
+	path := filepath.Join(cfg.releasesDir, "update.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var u update
+	if err := json.Unmarshal(raw, &u); err != nil {
+		t.Fatal(err)
+	}
+	u.Package = "app.carprobe.dynavin"
+	raw, _ = json.Marshal(u)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newTestServer(t, cfg)
+	if w := do(s, http.MethodGet, "/v1/update", testKey, nil); w.Code != http.StatusNotFound {
+		t.Errorf("update: got %d", w.Code)
+	}
+	if w := do(s, http.MethodGet, "/v1/apk/4", testKey, nil); w.Code != http.StatusNotFound {
+		t.Errorf("apk: got %d", w.Code)
+	}
+}
+
 func TestNewBuildsAreOfferedWithoutARestart(t *testing.T) {
 	cfg := testConfig(t)
 	s := newTestServer(t, cfg)

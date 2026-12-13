@@ -1,4 +1,4 @@
-package app.carprobe.dynavin;
+package net.lipkau.binnacle.probe;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;

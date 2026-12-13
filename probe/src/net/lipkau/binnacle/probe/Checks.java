@@ -1,4 +1,4 @@
-package app.carprobe.dynavin;
+package net.lipkau.binnacle.probe;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -9,7 +9,7 @@ import java.security.NoSuchAlgorithmException;
 
 /** Checksums and the rules for installing an update. Free of Android classes so it can be tested on a JVM. */
 final class Checks {
-    static final String PACKAGE = "app.carprobe.dynavin";
+    static final String PACKAGE = "net.lipkau.binnacle.probe";
 
     private Checks() {}
 
@@ -50,6 +50,14 @@ final class Checks {
         long size;
         String certSha256;
         String notes;
+    }
+
+    /**
+     * Whether the server's release updates this app: Car Probe itself, newer than the installed version. A release of
+     * another package, such as the app.carprobe.dynavin that 2.0 replaced, is never offered.
+     */
+    static boolean isUpdate(Update u, long installedVersion) {
+        return u != null && PACKAGE.equals(u.packageName) && u.versionCode > installedVersion;
     }
 
     /**

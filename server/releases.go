@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	probePackage = "app.carprobe.dynavin"
+	probePackage = "net.lipkau.binnacle.probe"
 )
 
 // probeCert is the certificate every Car Probe on the unit is signed with (see probe/build.sh). Android refuses an

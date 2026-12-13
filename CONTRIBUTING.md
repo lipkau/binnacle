@@ -23,7 +23,25 @@ key: with a new one, every later update would fail on the unit until Car Probe i
 settings and permissions.
 
 The key is never in git. The master copy is in 1Password. `build.sh` reads `probe/signing/probe.keystore`, or the
-file that `CAR_PROBE_KEYSTORE` names. Keep the working copy readable only by you (`chmod 600`).
+file that `CAR_PROBE_KEYSTORE` names. Its password is in 1Password too: `build.sh` takes it from
+`CAR_PROBE_KEYSTORE_PASS`, or from a file named like the keystore plus `.pass` (`probe/signing/probe.keystore.pass`).
+Keep both working copies readable only by you (`chmod 600`). A keystore that `CAR_PROBE_KEYSTORE` names, and its
+`.pass` file, belong outside the checkout: `release.sh` refuses to build with untracked files in it.
+
+To change the password, copy the key into a new keystore with the new password. The certificate stays the same, so
+updates still install. This works for PKCS12, where `keytool -keypasswd` doesn't:
+
+```sh
+cd probe/signing
+keytool -importkeystore -srckeystore probe.keystore -destkeystore probe.keystore.new \
+  -deststoretype PKCS12 -srcalias probe -destalias probe
+# keytool asks for the new password, then the old one.
+mv probe.keystore probe.keystore.old && mv probe.keystore.new probe.keystore
+# Put the new password in probe.keystore.pass (chmod 600) and in 1Password, then check the certificate:
+../build.sh   # fails before compiling if the key or password is wrong
+```
+
+Replace the copy in 1Password with the new keystore, then delete `probe.keystore.old`.
 
 ### Offering a build to the unit
 

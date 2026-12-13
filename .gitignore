@@ -7,3 +7,5 @@ probe/dist/
 probe/signing/
 *.keystore
 *.jks
+*.keystore.pass
+*.jks.pass

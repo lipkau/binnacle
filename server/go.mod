@@ -1,3 +1,3 @@
-module github.com/lipkau/dynavin/server
+module github.com/lipkau/binnacle/server
 
 go 1.27

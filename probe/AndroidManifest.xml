@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The package name is older than the repository's name, binnacle. It stays: the unit treats another package name
+     as another app and would stop taking updates. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.carprobe.dynavin"
     android:versionCode="4"

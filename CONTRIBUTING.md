@@ -6,7 +6,7 @@
 
 The app is plain Java built without Gradle. It needs JDK 17 and the Android SDK with build-tools 34.0.0 and platform
 android-34. Point `JAVA_HOME` and `ANDROID_HOME` at them, or set `CAR_TOOLS` to a folder holding `jdk/` and `sdk/`
-(default: `.tools` next to the repository folder).
+(default: `.tools` in the repository folder, which git ignores).
 
 - `probe/compile.sh` compiles the unsigned `probe/build/aligned.apk`. It needs no key.
 - `probe/test/run-tests.sh` runs `test/LogicTest.java` and the Robolectric `test/SmokeTest.java` against the last
@@ -30,6 +30,8 @@ Keep both working copies readable only by you (`chmod 600`). A keystore that `CA
 
 To change the password, copy the key into a new keystore with the new password. The certificate stays the same, so
 updates still install. This works for PKCS12, where `keytool -keypasswd` doesn't:
+
+`keytool` is in the JDK's `bin` folder (`$JAVA_HOME/bin`, or `$CAR_TOOLS/jdk/bin`); put it on your `PATH` first.
 
 ```sh
 cd probe/signing

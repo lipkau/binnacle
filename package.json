@@ -1,5 +1,5 @@
 {
-  "name": "dynavin",
+  "name": "binnacle",
   "private": true,
   "scripts": {
     "lint": "biome ci",

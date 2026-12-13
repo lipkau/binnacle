@@ -1,7 +1,8 @@
-# dynavin
+# binnacle
 
-Software for one Dynavin D10 Premium head unit (D10-DF56, Android 14) in the owner's car. `probe/` is Car Probe, a
-diagnostic Android app (Java, no Gradle) whose reports decide what the planned launcher can do. `server/` is the
+A dashboard for one Dynavin D10 Premium head unit (D10-DF56, Android 14) in the owner's car; the launcher that will be
+the dashboard is planned. `probe/` is Car Probe, a diagnostic Android app (Java, no Gradle) whose reports decide what
+the launcher can do. `server/` is the
 probe server (Go, standard library only) that collects the unit's reports and offers Car Probe updates.
 
 ## Validate
@@ -14,6 +15,8 @@ covers the tools, the signing key and releases. Never run `probe/build.sh` witho
 
 - Never commit the signing key (`probe/signing/probe.keystore`) or a signed APK. An APK signed with any other key
   can't update the app on the unit.
+- Car Probe's package name `app.carprobe.dynavin` is older than the repository's name. Keep it: the unit treats
+  another package name as another app, so it would stop taking updates.
 - `probe/release.sh` offers a build to the unit within a minute: the server reads `~/car-probe-releases` on this
   host directly. Run it when the owner asks for a build, after `compile.sh` and the logic checks pass and the change
   is committed and pushed. Never run it with uncommitted changes, and never edit the releases folder by hand.
@@ -26,7 +29,7 @@ covers the tools, the signing key and releases. Never run `probe/build.sh` witho
 
 ## Images
 
-CI publishes `ghcr.io/lipkau/dynavin`; `.github/workflows/ci.yml` defines the tags. For pull requests that change the
+CI publishes `ghcr.io/lipkau/binnacle`; `.github/workflows/ci.yml` defines the tags. For pull requests that change the
 image, explain the effect on the unit and apply exactly one of `release:patch`, `release:minor` or `release:major`
 when opening the pull request. If the level is unclear, ask and leave it unlabeled. This repository only publishes
 images. The deployment lives in `lipkau/docker.config`.

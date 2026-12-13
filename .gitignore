@@ -1,4 +1,6 @@
 node_modules/
+# Where probe/tools.sh looks for the JDK and SDK unless CAR_TOOLS says otherwise.
+.tools/
 .env
 *.env
 # Build output and the Android signing key never belong in git.

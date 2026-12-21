@@ -28,6 +28,7 @@ import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
+import android.media.AudioRecordingConfiguration;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -82,6 +83,9 @@ public final class RecorderService extends Service {
     private AudioManager audio;
     private AudioManager.AudioPlaybackCallback playbackCallback;
     private AudioDeviceCallback deviceCallback;
+    private AudioManager.AudioRecordingCallback recordingCallback;
+    private AudioManager.OnModeChangedListener modeListener;
+    private String lastRecording = "";
     private ConnectivityManager.NetworkCallback networkCallback;
     private long lastUsage;
     private String lastInterfaces = "";
@@ -197,6 +201,8 @@ public final class RecorderService extends Service {
         safe("media", media::detach);
         if (playbackCallback != null) safe("audio", () -> audio.unregisterAudioPlaybackCallback(playbackCallback));
         if (deviceCallback != null) safe("audio", () -> audio.unregisterAudioDeviceCallback(deviceCallback));
+        if (recordingCallback != null) safe("audio", () -> audio.unregisterAudioRecordingCallback(recordingCallback));
+        if (modeListener != null && Build.VERSION.SDK_INT >= 31) safe("audio", () -> audio.removeOnModeChangedListener(modeListener));
         if (networkCallback != null) safe("network", () -> getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkCallback));
         BluetoothAdapter adapter = adapter();
         for (int i = 0; adapter != null && i < proxies.size(); i++) {
@@ -344,6 +350,9 @@ public final class RecorderService extends Service {
                 // The phone's signal bars and battery as the unit gets them over Bluetooth, for the launcher's top bar.
                 "android.bluetooth.headsetclient.profile.action.AG_EVENT",
                 "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED",
+                // Call audio: whether a call uses wideband speech, and when the microphone is muted.
+                "android.bluetooth.headsetclient.profile.action.AUDIO_STATE_CHANGED",
+                AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED, AudioManager.ACTION_MICROPHONE_MUTE_CHANGED,
                 "android.bluetooth.avrcp-controller.profile.action.CONNECTION_STATE_CHANGED",
                 UsbManager.ACTION_USB_DEVICE_ATTACHED, UsbManager.ACTION_USB_DEVICE_DETACHED,
                 UsbManager.ACTION_USB_ACCESSORY_ATTACHED, UsbManager.ACTION_USB_ACCESSORY_DETACHED, "android.hardware.usb.action.USB_STATE",
@@ -434,6 +443,24 @@ public final class RecorderService extends Service {
             @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) { logDevices("removed", devices); }
         };
         audio.registerAudioDeviceCallback(deviceCallback, handler);
+        // Which microphone a call or Android Auto's voice control records from. If a call shows no recording at all,
+        // the Bluetooth chip handles call audio outside Android, and no app can change how calls sound.
+        recordingCallback = new AudioManager.AudioRecordingCallback() {
+            @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> configs) {
+                String now = Audio.recordings(configs);
+                if (now.equals(lastRecording)) return;
+                lastRecording = now;
+                Report.event("AUDIO", now);
+            }
+        };
+        audio.registerAudioRecordingCallback(recordingCallback, handler);
+        if (Build.VERSION.SDK_INT >= 31) {
+            modeListener = mode -> {
+                AudioDeviceInfo comm = audio.getCommunicationDevice();
+                Report.event("AUDIO", "mode " + mode + ", communication device " + (comm == null ? "none" : Audio.device(comm)));
+            };
+            audio.addOnModeChangedListener(command -> handler.post(command), modeListener);
+        }
     }
 
     private void logDevices(String what, AudioDeviceInfo[] devices) {

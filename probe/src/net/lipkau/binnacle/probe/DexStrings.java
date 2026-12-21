@@ -21,7 +21,7 @@ final class DexStrings {
     private static final Pattern CONSTANT = Pattern.compile("[A-Z][A-Z0-9_]{2,}");
     private static final Pattern USEFUL = Pattern.compile(
             "(?i)(speed|\\brpm|fuel|consum|mileage|odometer|\\btrip|vehicle|\\bobd|canlog|action|intent|broadcast|radio|tuner|\\bdab|\\brds|freq|preset|station|\\bmcu|canbus|canbox|zlink|"
-                    + "carplay|androidauto|bluetooth|cluster|meter|instrument|kombi|navi|maneuver|guidance|\\bipc|uart|ttys|serial|\\bhfp|a2dp|avrcp|steering|\\bswc|keycode|aidl|binder|/dev/|"
+                    + "carplay|androidauto|bluetooth|cluster|meter|instrument|kombi|navi|maneuver|guidance|\\bipc|uart|ttys|serial|\\bhfp|a2dp|avrcp|steering|\\bswc|keycode|aidl|binder|/dev/|\\bmic|\\baec|echo|noise|\\bwbs|msbc|\\bsco\\b|gain|"
                     + "content://|persist\\.|\\bsys\\.|\\bro\\.)");
 
     private DexStrings() {}

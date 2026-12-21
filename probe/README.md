@@ -10,6 +10,11 @@ names, the state of the unit's Wi-Fi (without network names), and the connected 
 mobile network name as the unit receives them. Bluetooth addresses are shortened, and serial numbers, subscriber numbers,
 notification texts and messages are left out.
 
+For call quality, the report lists the unit's microphones and its audio configuration files, and records which input
+calls and voice control use and whether a call uses wideband speech. The optional microphone level test in step 8 needs
+the microphone permission. It keeps only numbers per microphone: levels, clipping and how the sound spreads over
+pitch bands. No sound is saved.
+
 The optional drive test needs precise location. It adds `drives/*.tsv` with the GPS position, speed and distance next to
 every number the unit exposes, with their units and as precise as the unit sends them. Text from the unit, such as
 street names or messages, is left out, and so are values under keys that name contacts, accounts or phone numbers. Raw

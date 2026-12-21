@@ -108,8 +108,36 @@ public final class LogicTest {
         DexStrings.read(Files.readAllBytes(Paths.get(args[0])), limited, DexStrings::useful, 10);
         check("dex strings limited and filtered", limited.size() == 10 && limited.stream().allMatch(DexStrings::useful));
 
+        Levels silence = levels(16000, 0, 0);
+        check("levels: silence is the floor", silence.medianDb() == -120 && silence.summary().contains("clipped_pct 0.00"));
+        Levels speech = levels(16000, 2000, 0.5);
+        check("levels: half-scale sine is about -9 dBFS", Math.abs(speech.medianDb() + 9.03) < 0.2);
+        check("levels: 2 kHz lands in the speech band -> " + speech.summary(), band(speech, "1000_3400") > 90);
+        Levels hum = levels(48000, 100, 0.1);
+        check("levels: 100 Hz hum lands in the lowest band -> " + hum.summary(), band(hum, "0_300") > 90);
+        Levels loud = levels(16000, 1000, 1.2);
+        check("levels: overdriven input counts as clipped", loud.peakDb() > -0.01 && !loud.summary().contains("clipped_pct 0.00"));
+        check("levels: nothing received", new Levels(16000).summary().equals("no sound received"));
+
         System.out.println(failures == 0 ? "All checks passed (" + strings.size() + " dex strings read)" : failures + " checks failed");
         System.exit(failures == 0 ? 0 : 1);
+    }
+
+    /** One second of a sine wave, cut off at full scale like a microphone input. */
+    private static Levels levels(int rate, double hz, double amplitude) {
+        Levels l = new Levels(rate);
+        short[] buffer = new short[rate];
+        for (int i = 0; i < rate; i++) {
+            double v = amplitude * Math.sin(2 * Math.PI * hz * i / rate) * 32767;
+            buffer[i] = (short) Math.max(-32768, Math.min(32767, Math.round(v)));
+        }
+        l.add(buffer, rate);
+        return l;
+    }
+
+    private static double band(Levels l, String name) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("band_" + name + "_pct ([0-9.]+)").matcher(l.summary());
+        return m.find() ? Double.parseDouble(m.group(1)) : -1;
     }
 
     private static Checks.Update update(String sha, long size, String pkg, long version, String cert) {

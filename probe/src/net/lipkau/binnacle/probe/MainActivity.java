@@ -88,6 +88,7 @@ public final class MainActivity extends Activity {
     private TextView liveDrive;
     private TextView liveUpload;
     private TextView liveUpdate;
+    private TextView liveMic;
     private String lastKey = "Nothing pressed yet";
     private int step;
 
@@ -238,6 +239,7 @@ public final class MainActivity extends Activity {
         liveDrive = null;
         liveUpload = null;
         liveUpdate = null;
+        liveMic = null;
         content.removeAllViews();
         stepLabel.setText("Step " + (step + 1) + " of " + TITLES.length);
         titleView.setText(TITLES[step]);
@@ -288,6 +290,7 @@ public final class MainActivity extends Activity {
         next.setAlpha(next.isEnabled() ? 1f : 0.4f);
         if (liveUpload != null) liveUpload.setText(uploadText());
         if (liveUpdate != null) liveUpdate.setText(Updater.status.isEmpty() ? "Not checked yet" : Updater.status);
+        if (liveMic != null) liveMic.setText(Audio.testStatus.isEmpty() ? "Not tested yet" : Audio.testStatus);
         if (liveExport != null) liveExport.setText(exportStatus);
         if (liveSession != null) liveSession.setText(sessionText());
         if (liveDrive != null) liveDrive.setText(driveText());
@@ -472,6 +475,29 @@ public final class MainActivity extends Activity {
         note("Turn the Pixel's Wi-Fi back on, wait for Android Auto, and repeat the call. This is the comparison.");
         phoneMarks("call_aa", "Android Auto call");
         answer("call_aa_swc_answer", "Did the steering wheel button answer it?", "Yes", "No");
+
+        heading("Which microphone calls use");
+        body("The installer added a microphone because the car's own didn't work for voice control. This finds out which one "
+                + "calls use and how they sound.\n1. Tap Start test, then call your mailbox from the car over Bluetooth, or someone "
+                + "who can tell you what they hear.\n2. Say \"added\", then tap or scratch the added microphone for 3 seconds.\n"
+                + "3. Say \"roof\", then tap the car's own microphone in the roof console for 3 seconds.\n4. Say a few sentences "
+                + "normally, end the call, and listen to the message.\n5. Tap Test finished.");
+        phoneMarks("call_mic", "Microphone call");
+        answer("call_mic_heard", "Which tapping was loud in the message?", "Added mic", "Roof mic", "Both", "Neither");
+        answer("call_mic_sound", "How did your voice sound?", "Clear", "Quiet or far", "Echo or noise", "Robotic");
+
+        heading("Microphone levels (optional)");
+        body("Records each microphone for 15 seconds: 5 quiet, 5 speaking, 5 tapping the added microphone. The report keeps "
+                + "only numbers (how loud, how noisy, which pitches); no sound is saved. Needs the microphone permission, used "
+                + "only while this test runs. Close the windows; run the engine if you can.");
+        if (!Perms.microphone(this)) {
+            add(button("Allow the microphone", false, v -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST_PERMISSIONS)), dp(64));
+        } else {
+            liveMic = status();
+            add(button("I'm parked: test the microphones", true, v -> whenParked(() -> {
+                if (!Audio.testing()) Audio.startLevelTest(this);
+            })), dp(68));
+        }
     }
 
     private void stepAutoOpen() {

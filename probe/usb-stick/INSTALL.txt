@@ -11,14 +11,15 @@ Car Probe: diagnostic app for the Dynavin
    b. Install 2.0 and set it up as below, including "Enter the device key" in step 13.
    c. Upload a report with 2.0. Then open Car Probe 1.3, tap "Open Car Probe app info"
       in its step 1, and Uninstall.
-   Step 1 of the app must say "Car Probe version 2.0".
+   Step 1 of the app must say "Car Probe version 2.0" or later.
    If notification access says "Restricted setting": tap OK, go back to step 1,
    tap "Open Car Probe app info", then the three dots at the top right,
    then "Allow restricted settings". Then tap Allow again.
    Check notification access in step 1 after every update.
 4. Open Car Probe and follow the 13 steps. Steps 1-11 take about 40 minutes, car parked,
    both phones with you. Run the scan in step 3 again, even if you ran it before.
-   Step 8 has you call the Pixel from the iPhone and answer with the steering wheel.
+   Step 8 has you call the Pixel from the iPhone and answer with the steering wheel,
+   then call your mailbox while tapping each microphone, and test the microphones' levels.
    Keep your test home app installed: step 11 switches between it and the
    Dynavin home screen to see what feeds the display behind the steering wheel.
    Step 12 records an optional drive of about 15 minutes. Start it while parked, then

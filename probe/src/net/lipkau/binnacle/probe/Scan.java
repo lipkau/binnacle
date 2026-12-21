@@ -93,6 +93,10 @@ final class Scan {
         section(progress, failed, status, "System services and folders", () -> Report.write("shell.txt", shell()));
         section(progress, failed, status, "System settings", () -> Report.write("settings.txt", settings(c)));
         section(progress, failed, status, "Bluetooth and USB", () -> Report.write("connections.txt", connections(c)));
+        section(progress, failed, status, "Microphones and audio setup", () -> {
+            Report.write("audio/inputs.txt", Audio.inputs(c));
+            Audio.configFiles();
+        });
         section(progress, failed, status, "Installed apps", () -> packages(c, progress));
         Report.write("scan-status.txt", status.toString());
         progress.update(failed.isEmpty() ? "Finished" : "Finished, but these parts failed: " + String.join(", ", failed));

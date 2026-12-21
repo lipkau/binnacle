@@ -308,7 +308,7 @@ public class SmokeTest {
             while (entries.hasMoreElements()) names.add(entries.nextElement().getName());
         }
         for (String expected : new String[] {"system.txt", "props.txt", "shell.txt", "settings.txt", "connections.txt",
-                "packages.tsv", "timeline.log", "final-state.txt", "logcat.txt", "scan-status.txt", "apks/MISSING.txt", Scan.ACTIONS_FILE}) {
+                "packages.tsv", "timeline.log", "final-state.txt", "logcat.txt", "scan-status.txt", "apks/MISSING.txt", "audio/inputs.txt", "audio/index.txt", Scan.ACTIONS_FILE}) {
             assertTrue("report contains " + expected + " but has " + names, names.contains(expected));
         }
         String system = new String(Files.readAllBytes(new File(Report.dir(), "system.txt").toPath()), StandardCharsets.UTF_8);

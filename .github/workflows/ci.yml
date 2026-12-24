@@ -47,9 +47,6 @@ jobs:
     name: Car Probe
     needs: release-check
     runs-on: ubuntu-latest
-    env:
-      # Holds only the Robolectric downloads here: the JDK and SDK come from the steps below.
-      CAR_TOOLS: ${{ github.workspace }}/../car-tools
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -60,7 +57,8 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34" >/dev/null
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ env.CAR_TOOLS }}/robolectric
+          # The default CAR_TOOLS. The action saves nothing from a path that contains `..`, and only warns.
+          path: .tools/robolectric
           key: robolectric-${{ hashFiles('probe/test/run-tests.sh') }}
       # Compiles without signing: the key never reaches GitHub.
       - run: probe/compile.sh

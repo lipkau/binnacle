@@ -705,6 +705,11 @@ public final class MainActivity extends Activity {
     }
 
     private void enterKey() {
+        // The running check or upload uses the old key, so its answer would be shown for the new one.
+        if (Uploader.running()) {
+            Toast.makeText(this, "Wait until the upload or key check finishes", Toast.LENGTH_LONG).show();
+            return;
+        }
         android.widget.EditText input = new android.widget.EditText(this);
         input.setSingleLine(true);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
@@ -719,7 +724,7 @@ public final class MainActivity extends Activity {
                     if (key.isEmpty()) return;
                     prefs.edit().putString(Prefs.DEVICE_KEY, key).apply();
                     Report.event("UPLOAD", "device key entered");
-                    if (!Uploader.running()) Uploader.status = "Device key saved, not checked yet.";
+                    Uploader.status = "Device key saved, not checked yet.";
                     render();
                     whenParked(() -> Uploader.checkKey(this));
                 })

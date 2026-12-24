@@ -55,6 +55,7 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -399,6 +400,29 @@ public class SmokeTest {
     }
 
     @Test
+    public void keyCannotChangeWhileItIsChecked() throws Exception {
+        FakeServer.start("right-key");
+        FakeServer.answer = new CountDownLatch(1);
+        Prefs.get(app).edit().clear().putInt(Prefs.STEP, 12).putString(Prefs.STEP_NAME, "Save the report")
+                .putString(Prefs.DEVICE_KEY, "wrong-key").apply();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        View root = controller.get().getWindow().getDecorView();
+        Uploader.checkKey(app);
+        find(root, "Change the device key").performClick();
+        idle();
+        assertNull("no key entry during the check", ShadowDialog.getLatestDialog());
+
+        FakeServer.answer.countDown();
+        waitForBackgroundWork();
+        find(root, "Change the device key").performClick();
+        idle();
+        assertTrue("key entry after the check", ShadowDialog.getLatestDialog() instanceof AlertDialog);
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
     public void reportIsSentOnlyWithAnAcceptedKey() throws Exception {
         FakeServer.start("right-key");
         File zip = new File(app.getCacheDir(), "binnacle-probe-report-20261201.zip");
@@ -455,11 +479,14 @@ public class SmokeTest {
     /** Answers every HTTPS request of this JVM like the probe server, without a network. */
     private static final class FakeServer extends URLStreamHandler {
         static final List<String> requests = Collections.synchronizedList(new ArrayList<>());
+        /** The server answers once this is open. */
+        static volatile CountDownLatch answer;
         private static volatile String acceptedKey;
         private static boolean installed;
 
         static void start(String key) {
             acceptedKey = key;
+            answer = new CountDownLatch(0);
             requests.clear();
             // Java allows one factory per JVM.
             if (!installed) URL.setURLStreamHandlerFactory(protocol -> protocol.equals("https") ? new FakeServer() : null);
@@ -474,6 +501,11 @@ public class SmokeTest {
 
                 @Override public int getResponseCode() {
                     if (code != 0) return code;
+                    try {
+                        answer.await();
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
                     requests.add(getRequestMethod() + " " + url.getPath());
                     if (!("Bearer " + acceptedKey).equals(getRequestProperty("Authorization"))) code = 401;
                     else code = getRequestMethod().equals("PUT") ? 201 : 404;

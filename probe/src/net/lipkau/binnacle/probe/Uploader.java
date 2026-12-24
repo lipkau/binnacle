@@ -89,9 +89,9 @@ final class Uploader {
                 status = "Device key saved but not checked: no connection to the server (" + e.getClass().getSimpleName()
                         + "). It is checked again before an upload.";
             } finally {
+                Report.event("UPLOAD", status);
                 running = false;
             }
-            Report.event("UPLOAD", status);
         }, "upload").start();
     }
 

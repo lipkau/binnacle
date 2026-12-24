@@ -4,13 +4,15 @@
 
 ## Car Probe
 
-The app is plain Java built without Gradle. It needs JDK 17 and the Android SDK with build-tools 34.0.0 and platform
-android-34. Point `JAVA_HOME` and `ANDROID_HOME` at them, or set `CAR_TOOLS` to a folder holding `jdk/` and `sdk/`
-(default: `.tools` in the repository folder, which git ignores).
+The app is plain Java built without Gradle. It needs the JDK and the Android SDK packages that the `Car Probe` job in
+`.github/workflows/ci.yml` installs; `probe/tools.sh` names the build-tools and platform it uses. Point `JAVA_HOME`
+and `ANDROID_HOME` at them, or set `CAR_TOOLS` to a folder holding `jdk/` and `sdk/` (default: `.tools` in the
+repository folder, which git ignores).
 
 - `probe/compile.sh` compiles the unsigned `probe/build/aligned.apk`. It needs no key.
 - `probe/test/run-tests.sh` runs `test/LogicTest.java` and the Robolectric `test/SmokeTest.java` against the last
-  compile. The first run downloads Maven, Robolectric 4.13 and JUnit into `$CAR_TOOLS/robolectric`.
+  compile. The first run downloads Maven, and the Robolectric and JUnit versions the script names, into
+  `$CAR_TOOLS/robolectric`.
 - `probe/build.sh` compiles and signs `probe/dist/car-probe.apk`.
 - `probe/release.sh "<notes>"` builds the committed source and offers it to the unit (see
   [Offering a build to the unit](#offering-a-build-to-the-unit)).
@@ -90,7 +92,7 @@ Set `CAR_PROBE_APK` to a signed APK to check the certificate parser against it.
 
 ## Image releases
 
-Pull requests that change the image (`Dockerfile`, `.dockerignore` or `server/`) need exactly one label:
-`release:patch` for a compatible fix, `release:minor` for a compatible feature, or `release:major` for a change that
-breaks the unit's copy of Car Probe, such as a changed API. Car Probe builds don't go through the image. CI releases the image
-when the pull request merges.
+Pull requests that change the image (the paths that the `release-check` job in `.github/workflows/ci.yml` lists)
+need exactly one label: `release:patch` for a compatible fix, `release:minor` for a compatible feature, or
+`release:major` for a change that breaks the unit's copy of Car Probe, such as a changed API. Car Probe builds don't go
+through the image. CI releases the image when the pull request merges.

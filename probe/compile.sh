@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compiles build/aligned.apk, unsigned, without Gradle. build.sh signs it; tests and CI use it as it is.
-# Tools: JDK 17 and Android build-tools 34.0.0 with platform android-34. Point JAVA_HOME and ANDROID_HOME at them,
-# or set CAR_TOOLS to a folder holding jdk/ and sdk/ (default: .tools in the repository).
+# Tools: the JDK and the Android build-tools and platform that tools.sh names. Point JAVA_HOME and ANDROID_HOME at
+# them, or set CAR_TOOLS to a folder holding jdk/ and sdk/ (default: .tools in the repository).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 source "$ROOT/tools.sh"

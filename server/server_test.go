@@ -133,6 +133,52 @@ func TestUploadStoresByChecksumOnce(t *testing.T) {
 	assertFiles(t, filepath.Join(cfg.dataDir, "reports"), 1)
 }
 
+// slowBody delivers nothing for a while, like a large report over a weak hotspot.
+type slowBody struct {
+	io.Reader
+	delay time.Duration
+}
+
+func (b *slowBody) Read(p []byte) (int, error) {
+	time.Sleep(b.delay)
+	b.delay = 0
+	return b.Reader.Read(p)
+}
+
+// The write timeout runs from the start of a request, so an upload that outlasts it must still get its answer:
+// without one, the unit sends the whole report again.
+func TestUploadSlowerThanTheWriteTimeoutIsConfirmed(t *testing.T) {
+	ts := httptest.NewUnstartedServer(newTestServer(t, testConfig(t)).routes())
+	ts.Config.WriteTimeout = 50 * time.Millisecond
+	ts.Start()
+	defer ts.Close()
+
+	body, sha := zipReport("a large report")
+	for _, c := range []struct {
+		name string
+		want int
+	}{
+		{"new report", http.StatusCreated},
+		{"duplicate", http.StatusOK},
+	} {
+		r, err := http.NewRequest(http.MethodPut, ts.URL+"/v1/reports/"+sha, &slowBody{bytes.NewReader(body), 200 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.ContentLength = int64(len(body))
+		r.Header.Set("Authorization", "Bearer "+testKey)
+		resp, err := ts.Client().Do(r)
+		if err != nil {
+			t.Errorf("%s: no answer: %v", c.name, err)
+			continue
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != c.want {
+			t.Errorf("%s: got %d, want %d", c.name, resp.StatusCode, c.want)
+		}
+	}
+}
+
 func TestBadUploadsLeaveNothing(t *testing.T) {
 	cfg := testConfig(t)
 	s := newTestServer(t, cfg)

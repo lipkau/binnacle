@@ -59,7 +59,7 @@ func main() {
 		Addr:              cfg.addr,
 		Handler:           srv.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
-		// Uploads extend their own read deadline; everything else is small.
+		// Uploads extend their own deadlines; everything else is small.
 		ReadTimeout:  time.Minute,
 		WriteTimeout: 10 * time.Minute,
 		IdleTimeout:  2 * time.Minute,

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the JVM logic checks and the Robolectric smoke test against the last ./compile.sh output.
-# Downloads Maven, Robolectric 4.13 and JUnit once into $CAR_TOOLS/robolectric (default ../.tools/robolectric).
+# Downloads Maven, and the Robolectric and JUnit in the POM below, once into $CAR_TOOLS/robolectric
+# (default ../.tools/robolectric).
 set -euo pipefail
 P=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$P

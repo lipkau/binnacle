@@ -98,10 +98,24 @@ jobs:
     outputs:
       digest: ${{ steps.image.outputs.digest }}
     steps:
+      # Build into the runner's Docker first, so a broken image is never published.
+      - uses: lipkau/gh-tools/actions/container-image@7301a01e9f4bff0b62d44358228685d743e5c295 # container-image/v2.1.0
+        id: test-image
+        with:
+          load: "true"
+          latest: main
+          platforms: linux/amd64
+      - name: Smoke test
+        env:
+          IMAGE: ${{ steps.test-image.outputs.ref }}
+        run: tests/smoke.sh "$IMAGE"
+
+      # Publish from the build cache the test build filled.
       # The Dockerfile cross-compiles, so arm64 needs no emulation.
       - uses: lipkau/gh-tools/actions/container-image@7301a01e9f4bff0b62d44358228685d743e5c295 # container-image/v2.1.0
         id: image
         with:
+          checkout: "false"
           latest: main
 
   release:

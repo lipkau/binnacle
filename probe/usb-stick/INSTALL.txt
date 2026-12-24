@@ -31,7 +31,8 @@ Car Probe: diagnostic app for the Dynavin
    If the stick does not show up or saving fails, tap "Choose the USB stick again".
    Last resort: a copy is in the unit's Download folder; copy it to the stick with the file manager.
 6. To send the report over the internet instead: connect the Dynavin to Wi-Fi while parked,
-   tap "Enter the device key" once, then "I'm parked: upload now".
+   tap "Enter the device key" once and wait until the server accepts it,
+   then tap "I'm parked: upload now".
    Otherwise bring back the file binnacle-probe-report-....zip.
 7. Updates: in step 1, tap "I'm parked: check for updates". Car Probe checks a new version
    before Android asks you to install it. Do not install updates the Dynavin itself offers.

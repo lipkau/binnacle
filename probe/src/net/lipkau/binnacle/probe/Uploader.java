@@ -73,6 +73,28 @@ final class Uploader {
         }
     }
 
+    /** Asks the server whether it accepts the entered device key. The caller has checked that the car is parked. */
+    static void checkKey(Context context) {
+        if (running) return;
+        String key = Prefs.get(context).getString(Prefs.DEVICE_KEY, null);
+        running = true;
+        status = "Checking the device key…";
+        new Thread(() -> {
+            try {
+                Server.checkKey(key);
+                status = "The server accepts the device key.";
+            } catch (Server.Failure f) {
+                status = "Device key not confirmed: " + f.getMessage();
+            } catch (IOException | RuntimeException e) {
+                status = "Device key saved but not checked: no connection to the server (" + e.getClass().getSimpleName()
+                        + "). It is checked again before an upload.";
+            } finally {
+                running = false;
+            }
+            Report.event("UPLOAD", status);
+        }, "upload").start();
+    }
+
     /**
      * Uploads every waiting report, oldest first, retrying twice when that can help. Runs on its own thread and reports
      * through {@link #status}. The caller has checked that the car is parked.

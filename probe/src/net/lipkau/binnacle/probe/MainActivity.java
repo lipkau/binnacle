@@ -315,7 +315,7 @@ public final class MainActivity extends Activity {
                 + "It records app names, connection events, station names and your phones' Bluetooth names. Bluetooth "
                 + "addresses are shortened, and message and notification texts are not recorded. The optional drive test "
                 + "records where, when and how fast you drove. Car Probe uses the internet only when you tap Upload or "
-                + "Check for updates, and works the same without it.");
+                + "Check for updates or save the device key, and works the same without it.");
         if (prefs.getLong(Prefs.SEEN_VERSION, 0) > 0 && !Perms.notificationAccess(this)) {
             note("After an update, check that notification access below is still allowed.");
         }
@@ -679,7 +679,7 @@ public final class MainActivity extends Activity {
         add(button("Stop recording", false, v -> stopRecording()), dp(64));
 
         heading("Send to the server");
-        body("Every saved report also waits here until the probe server confirms it has it. Uploading needs Wi-Fi with "
+        body("The newest five saved reports also wait here until the probe server confirms it has them. Uploading needs Wi-Fi with "
                 + "internet. Do it while parked: Android Auto uses Wi-Fi too, and joining another network can disturb it.");
         liveUpload = status();
         add(button(prefs.contains(Prefs.DEVICE_KEY) ? "Change the device key" : "Enter the device key", false, v -> enterKey()), dp(64));
@@ -711,14 +711,17 @@ public final class MainActivity extends Activity {
         input.setHint("Device key");
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Device key for the probe server")
-                .setMessage("Type the key exactly as given. It stays in Car Probe and never goes into a report.")
+                .setMessage("Type the key exactly as given. It stays in Car Probe and never goes into a report. "
+                        + "After you save it, Car Probe asks the server whether it is right.")
                 .setView(input)
                 .setPositiveButton("Save", (d, w) -> {
                     String key = input.getText().toString().trim();
                     if (key.isEmpty()) return;
                     prefs.edit().putString(Prefs.DEVICE_KEY, key).apply();
                     Report.event("UPLOAD", "device key entered");
+                    if (!Uploader.running()) Uploader.status = "Device key saved, not checked yet.";
                     render();
+                    whenParked(() -> Uploader.checkKey(this));
                 })
                 .setNeutralButton("Remove the key", (d, w) -> {
                     prefs.edit().remove(Prefs.DEVICE_KEY).apply();
@@ -746,7 +749,7 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
-    /** Uploads and updates only start after the user says the car is parked, and never during a drive recording. */
+    /** Uploads, updates and the key check only start after the user says the car is parked, and never during a drive recording. */
     private void whenParked(Runnable action) {
         RecorderService service = RecorderService.instance;
         if (Report.driving() || service != null && service.driveMoving()) {

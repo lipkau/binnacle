@@ -42,8 +42,16 @@ final class Server {
 
     private Server() {}
 
+    /** Returns if the server accepts the device key. Asking for the update needs the key and transfers almost nothing. */
+    static void checkKey(String key) throws IOException {
+        update(key);
+    }
+
     /** Uploads one report and returns once the server confirmed it holds exactly this file. */
     static void upload(File zip, String sha256, String key, Progress progress) throws IOException {
+        // The server refuses a wrong key without reading the report. While a large one is still being sent, that looks
+        // like a lost connection.
+        checkKey(key);
         HttpURLConnection http = open("/v1/reports/" + sha256, key);
         try {
             http.setRequestMethod("PUT");

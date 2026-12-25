@@ -11,8 +11,9 @@ R=$TOOLS/robolectric
 if [ ! -f "$R/ready" ]; then
   rm -rf "$R"; mkdir -p "$R/mvn" "$R/deps"
   V=3.9.9; U=https://repo1.maven.org/maven2/org/apache/maven/apache-maven/$V/apache-maven-$V-bin.tar.gz
-  curl -sSfL -o "$R/maven.tgz" "$U"
-  echo "$(curl -sSfL "$U.sha512")  $R/maven.tgz" | sha512sum -c - >/dev/null
+  # Maven Central answers 429 when a shared address, such as a CI runner's, has asked too often. curl retries that.
+  curl -sSfL --retry 5 -o "$R/maven.tgz" "$U"
+  echo "$(curl -sSfL --retry 5 "$U.sha512")  $R/maven.tgz" | sha512sum -c - >/dev/null
   tar -xzf "$R/maven.tgz" -C "$R/mvn" --strip-components=1
   cat > "$R/pom.xml" <<'POM'
 <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>

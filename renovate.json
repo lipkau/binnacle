@@ -1,4 +1,20 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>lipkau/gh-tools//renovate/default", "github>lipkau/gh-tools//renovate/container-release"]
+  "extends": [
+    "github>lipkau/gh-tools//renovate/default",
+    "github>lipkau/gh-tools//renovate/container-release"
+  ],
+  "ignorePaths": ["**/node_modules/**"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The Maven that downloads the smoke test's libraries",
+      "managerFilePatterns": [
+        "/^probe/test/run-tests\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\w+_VERSION=(?<currentValue>\\S+)"
+      ]
+    }
+  ]
 }

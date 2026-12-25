@@ -59,7 +59,7 @@ jobs:
         with:
           # The default CAR_TOOLS. The action saves nothing from a path that contains `..`, and only warns.
           path: .tools/robolectric
-          key: robolectric-${{ hashFiles('probe/test/run-tests.sh') }}
+          key: robolectric-${{ hashFiles('probe/test/run-tests.sh', 'probe/test/pom.xml') }}
       # Compiles without signing: the key never reaches GitHub.
       - run: probe/compile.sh
       - run: probe/test/run-tests.sh

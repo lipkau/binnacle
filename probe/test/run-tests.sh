@@ -1,33 +1,28 @@
 #!/usr/bin/env bash
 # Runs the JVM logic checks and the Robolectric smoke test against the last ./compile.sh output.
-# Downloads Maven, and the Robolectric and JUnit in the POM below, once into $CAR_TOOLS/robolectric
-# (default ../.tools/robolectric).
+# Downloads Maven, and the Robolectric and JUnit that pom.xml names, into $CAR_TOOLS/robolectric (default
+# ../.tools/robolectric), and again when one of their versions changes.
 set -euo pipefail
 P=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$P
 source "$P/tools.sh"
 R=$TOOLS/robolectric
 
-if [ ! -f "$R/ready" ]; then
+# renovate: datasource=maven depName=org.apache.maven:apache-maven
+MAVEN_VERSION=3.9.9
+
+want="$MAVEN_VERSION $(sha256sum < "$P/test/pom.xml")"
+if [ "$(cat "$R/ready" 2>/dev/null)" != "$want" ]; then
   rm -rf "$R"; mkdir -p "$R/mvn" "$R/deps"
-  V=3.9.9; U=https://repo1.maven.org/maven2/org/apache/maven/apache-maven/$V/apache-maven-$V-bin.tar.gz
+  U=https://repo1.maven.org/maven2/org/apache/maven/apache-maven/$MAVEN_VERSION/apache-maven-$MAVEN_VERSION-bin.tar.gz
   # Maven Central answers 429 when a shared address, such as a CI runner's, has asked too often. curl retries that.
   curl -sSfL --retry 5 -o "$R/maven.tgz" "$U"
   echo "$(curl -sSfL --retry 5 "$U.sha512")  $R/maven.tgz" | sha512sum -c - >/dev/null
   tar -xzf "$R/maven.tgz" -C "$R/mvn" --strip-components=1
-  cat > "$R/pom.xml" <<'POM'
-<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
-<groupId>x</groupId><artifactId>smoke</artifactId><version>1</version>
-<repositories><repository><id>google</id><url>https://dl.google.com/android/maven2</url></repository></repositories>
-<dependencies>
-<dependency><groupId>org.robolectric</groupId><artifactId>robolectric</artifactId><version>4.13</version></dependency>
-<dependency><groupId>junit</groupId><artifactId>junit</artifactId><version>4.13.2</version></dependency>
-</dependencies></project>
-POM
-  "$R/mvn/bin/mvn" -q -B -f "$R/pom.xml" -Dmaven.repo.local="$R/m2" dependency:copy-dependencies \
+  "$R/mvn/bin/mvn" -q -B -f "$P/test/pom.xml" -Dmaven.repo.local="$R/m2" dependency:copy-dependencies \
       -DoutputDirectory="$R/deps" -DincludeScope=runtime
   for a in "$R"/deps/*.aar; do [ -f "$a" ] || continue; unzip -q -o -p "$a" classes.jar > "${a%.aar}-aar.jar"; rm "$a"; done
-  touch "$R/ready"
+  echo "$want" > "$R/ready"
 fi
 
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT

@@ -11,8 +11,9 @@ repository folder, which git ignores).
 
 - `probe/compile.sh` compiles the unsigned `probe/build/aligned.apk`. It needs no key.
 - `probe/test/run-tests.sh` runs `test/LogicTest.java` and the Robolectric `test/SmokeTest.java` against the last
-  compile. The first run downloads Maven, and the Robolectric and JUnit versions the script names, into
-  `$CAR_TOOLS/robolectric`.
+  compile.
+  The first run downloads Maven, and the Robolectric and JUnit versions that `test/pom.xml` names, into `$CAR_TOOLS/robolectric`.
+  Renovate proposes their updates.
 - `probe/build.sh` compiles and signs `probe/dist/car-probe.apk`.
 - `probe/release.sh "<notes>"` builds the committed source and offers it to the unit (see
   [Offering a build to the unit](#offering-a-build-to-the-unit)).

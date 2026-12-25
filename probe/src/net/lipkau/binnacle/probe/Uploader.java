@@ -18,7 +18,7 @@ final class Uploader {
     /** Reports larger than this are uploaded only after the user agreed, because a phone hotspot may be paying. */
     static final long ASK_ABOVE = 25L * 1024 * 1024;
     private static final int MAX_WAITING = 5;
-    private static final long[] RETRY_MS = {10_000, 30_000};
+    static final long[] RETRY_MS = {10_000, 30_000};
 
     static volatile String status = "";
     private static volatile boolean running;
@@ -96,8 +96,9 @@ final class Uploader {
     }
 
     /**
-     * Uploads every waiting report, oldest first, retrying twice when that can help. Runs on its own thread and reports
-     * through {@link #status}. The caller has checked that the car is parked.
+     * Uploads every waiting report, oldest first, retrying twice when that can help. A report the server refuses stays
+     * waiting and doesn't hold up the others. Runs on its own thread and reports through {@link #status}. The caller has
+     * checked that the car is parked.
      */
     static void start(Context context) {
         if (running) return;
@@ -108,48 +109,55 @@ final class Uploader {
             try {
                 File[] files = waiting(c);
                 int sent = 0;
-                for (File zip : files) {
+                StringBuilder refused = new StringBuilder();
+                for (int i = 0; i < files.length; i++) {
                     if (Report.driving()) {
-                        status = "Stopped: a drive is being recorded.";
+                        status = "Stopped: a drive is being recorded." + refused;
                         return;
                     }
-                    if (!send(zip, key, ++sent, files.length)) return;
+                    String name = files[i].getName();
+                    try {
+                        send(files[i], key, i + 1, files.length);
+                        sent++;
+                    } catch (Server.Failure f) {
+                        Report.event("UPLOAD", name + " failed: " + f.getMessage());
+                        if (!f.onlyThisReport) {
+                            status = "Not uploaded: " + f.getMessage() + " The report stays waiting." + refused;
+                            return;
+                        }
+                        refused.append("\n").append(name).append(" stays waiting: ").append(f.getMessage());
+                    }
                 }
-                status = files.length == 0 ? "Nothing waiting." : "All " + files.length + " reports are on the server.";
+                if (files.length == 0) status = "Nothing waiting.";
+                else if (sent == files.length) status = "All " + sent + " reports are on the server.";
+                else status = "Uploaded " + sent + " of " + files.length + " reports." + refused;
             } finally {
                 running = false;
             }
         }, "upload").start();
     }
 
-    private static boolean send(File zip, String key, int number, int count) {
-        String name = zip.getName();
+    /** Returns once the server has the report, which then leaves the outbox. */
+    private static void send(File zip, String key, int number, int count) throws Server.Failure {
         String sha256;
         try {
             sha256 = Checks.sha256(zip);
         } catch (IOException e) {
-            status = "Could not read " + name + ": " + e.getMessage();
-            return false;
+            throw new Server.Failure("Could not read it: " + e.getMessage(), false, true);
         }
         for (int attempt = 0; ; attempt++) {
             try {
                 Server.upload(zip, sha256, key, (done, total) ->
                         status = "Uploading report " + number + " of " + count + ": " + done * 100 / Math.max(1, total) + "%");
-                Report.event("UPLOAD", name + " received by the server, sha256 " + sha256);
+                Report.event("UPLOAD", zip.getName() + " received by the server, sha256 " + sha256);
                 zip.delete();
-                return true;
+                return;
             } catch (Server.Failure f) {
-                if (!f.retry || attempt >= RETRY_MS.length) {
-                    status = "Not uploaded: " + f.getMessage() + " The report stays waiting.";
-                    Report.event("UPLOAD", name + " failed: " + f.getMessage());
-                    return false;
-                }
+                if (!f.retry || attempt >= RETRY_MS.length) throw f;
             } catch (IOException | RuntimeException e) {
                 if (attempt >= RETRY_MS.length) {
-                    status = "Not uploaded: no connection to the server (" + e.getClass().getSimpleName()
-                            + "). Check the Wi-Fi. The report stays waiting.";
-                    Report.event("UPLOAD", name + " failed: " + e);
-                    return false;
+                    throw new Server.Failure("no connection to the server (" + e.getClass().getSimpleName()
+                            + "). Check the Wi-Fi.", false);
                 }
             }
             status = "Upload failed, trying again in " + RETRY_MS[attempt] / 1000 + " s…";
@@ -157,7 +165,7 @@ final class Uploader {
                 Thread.sleep(RETRY_MS[attempt]);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return false;
+                throw new Server.Failure("The upload was interrupted.", false);
             }
         }
     }

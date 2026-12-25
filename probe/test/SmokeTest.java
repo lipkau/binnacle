@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.Manifest;
+import android.app.AlertDialog;
 import android.app.Application;
 import android.app.NotificationManager;
 import android.content.ComponentName;
@@ -22,6 +23,7 @@ import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -32,18 +34,32 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowDialog;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URL;
+import java.net.URLConnection;
+import java.net.URLStreamHandler;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.cert.Certificate;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+
+import javax.net.ssl.HttpsURLConnection;
 
 /** Walks the whole app on a simulated Android 14 and taps every button on every step. */
 @RunWith(RobolectricTestRunner.class)
@@ -366,6 +382,155 @@ public class SmokeTest {
         assertEquals("no partial copies left", 0, parts.length);
     }
 
+    @Test
+    public void deviceKeyIsCheckedWhenEntered() throws Exception {
+        FakeServer.start("right-key");
+        Uploader.status = "";
+        Prefs.get(app).edit().clear().putInt(Prefs.STEP, 12).putString(Prefs.STEP_NAME, "Save the report").apply();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        View root = controller.get().getWindow().getDecorView();
+        enterKey(root, "Enter the device key", "wrong-key");
+        assertTrue("typo shown: " + shown(root), shown(root).contains("doesn't accept this device key"));
+        enterKey(root, "Change the device key", "right-key");
+        assertTrue("right key confirmed: " + shown(root), shown(root).contains("The server accepts the device key."));
+        assertEquals(Arrays.asList("GET /v1/update", "GET /v1/update"), FakeServer.requests);
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void keyCannotChangeWhileItIsChecked() throws Exception {
+        FakeServer.start("right-key");
+        FakeServer.answer = new CountDownLatch(1);
+        Prefs.get(app).edit().clear().putInt(Prefs.STEP, 12).putString(Prefs.STEP_NAME, "Save the report")
+                .putString(Prefs.DEVICE_KEY, "wrong-key").apply();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        View root = controller.get().getWindow().getDecorView();
+        Uploader.checkKey(app);
+        find(root, "Change the device key").performClick();
+        idle();
+        assertNull("no key entry during the check", ShadowDialog.getLatestDialog());
+
+        FakeServer.answer.countDown();
+        waitForBackgroundWork();
+        find(root, "Change the device key").performClick();
+        idle();
+        assertTrue("key entry after the check", ShadowDialog.getLatestDialog() instanceof AlertDialog);
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void reportIsSentOnlyWithAnAcceptedKey() throws Exception {
+        FakeServer.start("right-key");
+        File zip = new File(app.getCacheDir(), "binnacle-probe-report-20261201.zip");
+        Files.write(zip.toPath(), "report".getBytes(StandardCharsets.UTF_8));
+        Uploader.queue(app, zip);
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "wrong-key").apply();
+        Uploader.start(app);
+        waitForBackgroundWork();
+        assertEquals("asked once, nothing uploaded", Collections.singletonList("GET /v1/update"), FakeServer.requests);
+        assertTrue("reason shown: " + Uploader.status, Uploader.status.contains("doesn't accept this device key"));
+        assertEquals("still waiting", 1, Uploader.waiting(app).length);
+
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").apply();
+        Uploader.start(app);
+        waitForBackgroundWork();
+        assertTrue("uploaded: " + FakeServer.requests, FakeServer.requests.contains("PUT /v1/reports/" + Checks.sha256(zip)));
+        assertEquals("confirmed and removed: " + Uploader.status, 0, Uploader.waiting(app).length);
+    }
+
+    /** Types a key in step 13, saves it and confirms that the car is parked. */
+    private void enterKey(View root, String button, String key) throws Exception {
+        find(root, button).performClick();
+        idle();
+        AlertDialog entry = (AlertDialog) ShadowDialog.getLatestDialog();
+        editText(entry.getWindow().getDecorView()).setText(key);
+        entry.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        idle();
+        AlertDialog parked = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue("asks whether the car is parked", parked != entry);
+        parked.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        waitForBackgroundWork();
+        // The screen refreshes once a second.
+        idleFor(Duration.ofSeconds(2));
+    }
+
+    private static EditText editText(View v) {
+        if (v instanceof EditText) return (EditText) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                EditText found = editText(g.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static String shown(View root) {
+        List<String> texts = new ArrayList<>();
+        texts(root, texts);
+        return texts.toString();
+    }
+
+    /** Answers every HTTPS request of this JVM like the probe server, without a network. */
+    private static final class FakeServer extends URLStreamHandler {
+        static final List<String> requests = Collections.synchronizedList(new ArrayList<>());
+        /** The server answers once this is open. */
+        static volatile CountDownLatch answer;
+        private static volatile String acceptedKey;
+        private static boolean installed;
+
+        static void start(String key) {
+            acceptedKey = key;
+            answer = new CountDownLatch(0);
+            requests.clear();
+            // Java allows one factory per JVM.
+            if (!installed) URL.setURLStreamHandlerFactory(protocol -> protocol.equals("https") ? new FakeServer() : null);
+            installed = true;
+        }
+
+        @Override
+        protected URLConnection openConnection(URL url) {
+            return new HttpsURLConnection(url) {
+                private final ByteArrayOutputStream body = new ByteArrayOutputStream();
+                private int code;
+
+                @Override public int getResponseCode() {
+                    if (code != 0) return code;
+                    try {
+                        answer.await();
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                    requests.add(getRequestMethod() + " " + url.getPath());
+                    if (!("Bearer " + acceptedKey).equals(getRequestProperty("Authorization"))) code = 401;
+                    else code = getRequestMethod().equals("PUT") ? 201 : 404;
+                    return code;
+                }
+
+                @Override public InputStream getInputStream() {
+                    return new ByteArrayInputStream(("{\"sha256\":\"" + Checks.sha256(body.toByteArray()) + "\"}").getBytes(StandardCharsets.UTF_8));
+                }
+
+                @Override public InputStream getErrorStream() {
+                    return new ByteArrayInputStream("{\"error\":\"refused\"}".getBytes(StandardCharsets.UTF_8));
+                }
+
+                @Override public OutputStream getOutputStream() { return body; }
+                @Override public void connect() { }
+                @Override public void disconnect() { }
+                @Override public boolean usingProxy() { return false; }
+                @Override public String getCipherSuite() { return ""; }
+                @Override public Certificate[] getLocalCertificates() { return null; }
+                @Override public Certificate[] getServerCertificates() { return null; }
+            };
+        }
+    }
+
     private void assertNoCrash() throws Exception {
         Report.flush();
         File errors = new File(Report.dir(), "errors.txt");
@@ -382,7 +547,7 @@ public class SmokeTest {
             boolean busy = false;
             for (Thread t : Thread.getAllStackTraces().keySet()) {
                 String n = t.getName();
-                busy |= n.equals("scan") || n.equals("export") || n.equals("save") || n.equals("snapshot");
+                busy |= n.equals("scan") || n.equals("export") || n.equals("save") || n.equals("snapshot") || n.equals("upload");
             }
             if (!busy) return;
         }

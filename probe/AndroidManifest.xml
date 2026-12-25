@@ -6,7 +6,7 @@
     android:versionCode="5"
     android:versionName="2.1">
 
-    <!-- Only for the probe server: uploading reports and fetching updates, both started by the user. -->
+    <!-- Only for the probe server: uploading reports, checking the device key and fetching updates, all started by the user. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Installs a checked update from the probe server. Android asks the user to confirm each one. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

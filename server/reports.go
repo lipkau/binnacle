@@ -89,7 +89,11 @@ func (s *server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "another upload is running")
 		return
 	}
-	_ = http.NewResponseController(w).SetReadDeadline(store.now().Add(uploadDeadline))
+	// The server's write timeout would otherwise end before a slow upload does, and the unit would get no receipt.
+	conn := http.NewResponseController(w)
+	deadline := store.now().Add(uploadDeadline)
+	_ = conn.SetReadDeadline(deadline)
+	_ = conn.SetWriteDeadline(deadline.Add(time.Minute))
 
 	final := filepath.Join(store.dir, want+".zip")
 	if _, err := os.Stat(final); err == nil {

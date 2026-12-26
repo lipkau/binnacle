@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The libraries of the Robolectric smoke test, which run-tests.sh downloads. Renovate updates them here. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>net.lipkau.binnacle</groupId>
+  <artifactId>probe-smoke-test</artifactId>
+  <version>1</version>
+  <repositories>
+    <repository>
+      <id>google</id>
+      <url>https://dl.google.com/android/maven2</url>
+    </repository>
+  </repositories>
+  <dependencies>
+    <dependency>
+      <groupId>org.robolectric</groupId>
+      <artifactId>robolectric</artifactId>
+      <version>4.13</version>
+    </dependency>
+    <dependency>
+      <groupId>junit</groupId>
+      <artifactId>junit</artifactId>
+      <version>4.13.2</version>
+    </dependency>
+  </dependencies>
+</project>

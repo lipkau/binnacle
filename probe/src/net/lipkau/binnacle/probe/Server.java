@@ -26,13 +26,22 @@ final class Server {
     private static final int READ_MS = 60_000;
     private static final int MAX_ANSWER = 64 * 1024;
 
-    /** A request that failed. {@code retry} says whether trying again later can help. */
+    /**
+     * A request that failed. {@code retry} says whether trying again later can help, and {@code onlyThisReport} whether
+     * the server may still take another report.
+     */
     static final class Failure extends IOException {
         final boolean retry;
+        final boolean onlyThisReport;
 
         Failure(String message, boolean retry) {
+            this(message, retry, false);
+        }
+
+        Failure(String message, boolean retry, boolean onlyThisReport) {
             super(message);
             this.retry = retry;
+            this.onlyThisReport = onlyThisReport;
         }
     }
 
@@ -52,6 +61,18 @@ final class Server {
         // The server refuses a wrong key without reading the report. While a large one is still being sent, that looks
         // like a lost connection.
         checkKey(key);
+        try {
+            put(zip, sha256, key, progress);
+        } catch (Failure f) {
+            throw f;
+        } catch (IOException e) {
+            // The server answered a moment ago. A proxy that refuses a large report without reading it looks like this too.
+            throw new Failure("The connection broke while the report was being sent (" + e.getClass().getSimpleName()
+                    + "). If this happens again, save it to USB instead.", true, true);
+        }
+    }
+
+    private static void put(File zip, String sha256, String key, Progress progress) throws IOException {
         HttpURLConnection http = open("/v1/reports/" + sha256, key);
         try {
             http.setRequestMethod("PUT");
@@ -165,7 +186,8 @@ final class Server {
         }
         switch (code) {
             case 401: return new Failure("The server doesn't accept this device key. Check it in step 13.", false);
-            case 413: return new Failure("The report is larger than the server accepts. Save it to USB instead.", false);
+            case 400: return new Failure("The server refused the report" + (detail.isEmpty() ? "" : ": " + detail) + ".", false, true);
+            case 413: return new Failure("The report is larger than the server accepts. Save it to USB instead.", false, true);
             case 429: return new Failure("The server is limiting requests (" + detail + "). Try again later.", false);
             case 503: return new Failure("The server is busy. Try again in a minute.", true);
             case 507: return new Failure("The server's report storage is full. Save to USB instead.", false);

@@ -39,6 +39,7 @@ import org.robolectric.shadows.ShadowDialog;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
@@ -54,7 +55,9 @@ import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -442,6 +445,36 @@ public class SmokeTest {
         assertEquals("confirmed and removed: " + Uploader.status, 0, Uploader.waiting(app).length);
     }
 
+    @Test
+    public void refusedReportDoesNotHoldUpTheOthers() throws Exception {
+        FakeServer.start("right-key");
+        String[] names = {"broken", "large", "small"};
+        File[] zips = new File[names.length];
+        for (int i = 0; i < names.length; i++) {
+            zips[i] = new File(app.getCacheDir(), "report-" + i + "-" + names[i] + ".zip");
+            Files.write(zips[i].toPath(), names[i].getBytes(StandardCharsets.UTF_8));
+            Uploader.queue(app, zips[i]);
+        }
+        FakeServer.refusals.put(Checks.sha256(zips[0]), FakeServer.BREAKS);
+        FakeServer.refusals.put(Checks.sha256(zips[1]), 413);
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").apply();
+        long[] retries = Uploader.RETRY_MS.clone();
+        Arrays.fill(Uploader.RETRY_MS, 0);
+        try {
+            Uploader.start(app);
+            waitForBackgroundWork();
+        } finally {
+            System.arraycopy(retries, 0, Uploader.RETRY_MS, 0, retries.length);
+        }
+        assertTrue("the small one arrives: " + FakeServer.requests, FakeServer.requests.contains("PUT /v1/reports/" + Checks.sha256(zips[2])));
+        List<String> waiting = new ArrayList<>();
+        for (File f : Uploader.waiting(app)) waiting.add(f.getName());
+        assertEquals("refused ones stay", Arrays.asList("report-0-broken.zip", "report-1-large.zip"), waiting);
+        assertTrue("count shown: " + Uploader.status, Uploader.status.startsWith("Uploaded 1 of 3 reports."));
+        assertTrue("reasons shown: " + Uploader.status, Uploader.status.contains("report-0-broken.zip stays waiting: The connection broke")
+                && Uploader.status.contains("report-1-large.zip stays waiting: The report is larger"));
+    }
+
     /** Types a key in step 13, saves it and confirms that the car is parked. */
     private void enterKey(View root, String button, String key) throws Exception {
         find(root, button).performClick();
@@ -479,6 +512,10 @@ public class SmokeTest {
     /** Answers every HTTPS request of this JVM like the probe server, without a network. */
     private static final class FakeServer extends URLStreamHandler {
         static final List<String> requests = Collections.synchronizedList(new ArrayList<>());
+        /** Instead of a status: the connection breaks while the report is being sent. */
+        static final int BREAKS = -1;
+        /** The status for a report with this SHA-256. Every other report is accepted. */
+        static final Map<String, Integer> refusals = new ConcurrentHashMap<>();
         /** The server answers once this is open. */
         static volatile CountDownLatch answer;
         private static volatile String acceptedKey;
@@ -488,6 +525,7 @@ public class SmokeTest {
             acceptedKey = key;
             answer = new CountDownLatch(0);
             requests.clear();
+            refusals.clear();
             // Java allows one factory per JVM.
             if (!installed) URL.setURLStreamHandlerFactory(protocol -> protocol.equals("https") ? new FakeServer() : null);
             installed = true;
@@ -508,7 +546,7 @@ public class SmokeTest {
                     }
                     requests.add(getRequestMethod() + " " + url.getPath());
                     if (!("Bearer " + acceptedKey).equals(getRequestProperty("Authorization"))) code = 401;
-                    else code = getRequestMethod().equals("PUT") ? 201 : 404;
+                    else code = getRequestMethod().equals("PUT") ? refusals.getOrDefault(sha256(), 201) : 404;
                     return code;
                 }
 
@@ -520,7 +558,15 @@ public class SmokeTest {
                     return new ByteArrayInputStream("{\"error\":\"refused\"}".getBytes(StandardCharsets.UTF_8));
                 }
 
-                @Override public OutputStream getOutputStream() { return body; }
+                @Override public OutputStream getOutputStream() throws IOException {
+                    if (refusals.getOrDefault(sha256(), 0) == BREAKS) throw new IOException("Broken pipe");
+                    return body;
+                }
+
+                private String sha256() {
+                    return url.getPath().substring(url.getPath().lastIndexOf('/') + 1);
+                }
+
                 @Override public void connect() { }
                 @Override public void disconnect() { }
                 @Override public boolean usingProxy() { return false; }

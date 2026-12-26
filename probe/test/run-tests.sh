@@ -9,7 +9,7 @@ source "$P/tools.sh"
 R=$TOOLS/robolectric
 
 # renovate: datasource=maven depName=org.apache.maven:apache-maven
-MAVEN_VERSION=3.9.9
+MAVEN_VERSION=3.10.3
 
 want="$MAVEN_VERSION $(sha256sum < "$P/test/pom.xml")"
 if [ "$(cat "$R/ready" 2>/dev/null)" != "$want" ]; then

@@ -21,6 +21,8 @@ final class Prefs {
     static final String SAVE_TARGET = "save_target";
     /** Scan parts that failed last time, empty if none. */
     static final String SCAN_PROBLEMS = "scan_problems";
+    /** Why the last saved report is not waiting for upload, as shown in step 13. Absent if it is. */
+    static final String QUEUE_PROBLEM = "queue_problem";
     /** Sent to the probe server. Lives only here, in the app's private storage, never in a report. */
     static final String DEVICE_KEY = "device_key";
     /** The version that last ran, to notice an update and recheck notification access. */

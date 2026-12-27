@@ -697,6 +697,11 @@ public final class MainActivity extends Activity {
     }
 
     private String uploadText() {
+        String problem = prefs.getString(Prefs.QUEUE_PROBLEM, null);
+        return problem == null ? queueText() : problem + "\n\n" + queueText();
+    }
+
+    private String queueText() {
         if (!prefs.contains(Prefs.DEVICE_KEY)) return "No device key yet. Reports are kept here until there is one.";
         File[] waiting = Uploader.waiting(this);
         String queue = waiting.length == 0 ? "No reports waiting."

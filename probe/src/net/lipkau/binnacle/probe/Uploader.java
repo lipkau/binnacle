@@ -49,28 +49,43 @@ final class Uploader {
         return running;
     }
 
-    /** Copies a saved report into the outbox. The oldest waiting reports make room, so storage can't fill up. */
+    /**
+     * Copies a saved report into the outbox. The oldest waiting reports make room, so storage can't fill up. When the
+     * copy fails, {@link Prefs#QUEUE_PROBLEM} tells the user until a later report gets in.
+     */
     static void queue(Context c, File zip) {
         File target = new File(outbox(c), zip.getName());
         File part = new File(outbox(c), zip.getName() + ".part");
-        try (InputStream in = new FileInputStream(zip); OutputStream out = new FileOutputStream(part)) {
-            byte[] buffer = new byte[65536];
-            int n;
-            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+        try {
+            try (InputStream in = new FileInputStream(zip); OutputStream out = new FileOutputStream(part)) {
+                byte[] buffer = new byte[65536];
+                int n;
+                while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+            }
+            if (!part.renameTo(target)) throw new IOException("could not rename " + part.getName());
         } catch (IOException e) {
             part.delete();
             Report.error("queue upload", e);
+            String problem = queueProblem(zip.getName(), zip.length(), c.getFilesDir().getUsableSpace(), e);
+            Prefs.get(c).edit().putString(Prefs.QUEUE_PROBLEM, problem).apply();
             return;
         }
-        if (!part.renameTo(target)) {
-            part.delete();
-            return;
-        }
+        Prefs.get(c).edit().remove(Prefs.QUEUE_PROBLEM).apply();
         File[] all = waiting(c);
         for (int i = 0; i < all.length - MAX_WAITING; i++) {
             Report.event("UPLOAD", "dropped from the outbox, too many waiting: " + all[i].getName());
             all[i].delete();
         }
+    }
+
+    static String queueProblem(String name, long bytes, long free, IOException e) {
+        String start = name + " will not be uploaded: ";
+        String again = "tap Save the report again. The new report also contains the earlier recordings.";
+        if (free < bytes) {
+            return start + "the unit's storage is full (" + bytes / 1024 + " KB needed, " + free / 1024 + " KB free). "
+                    + "Delete files or apps you don't need, then " + again;
+        }
+        return start + "it could not be copied to the reports that wait here (" + e.getMessage() + "). To retry, " + again;
     }
 
     /** Asks the server whether it accepts the entered device key. The caller has checked that the car is parked. */

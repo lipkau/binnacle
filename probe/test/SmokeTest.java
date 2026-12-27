@@ -436,6 +436,45 @@ public class SmokeTest {
     }
 
     @Test
+    public void reportThatCannotWaitForUploadIsShown() throws Exception {
+        grantEverything();
+        Uploader.status = "";
+        Prefs.get(app).edit().clear().putInt(Prefs.STEP, 12).putString(Prefs.STEP_NAME, "Save the report")
+                .putString(Prefs.DEVICE_KEY, "right-key").apply();
+        // A file in place of the outbox folder makes every copy into it fail.
+        File outbox = new File(app.getFilesDir(), "outbox");
+        Files.write(outbox.toPath(), new byte[0]);
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        View root = controller.get().getWindow().getDecorView();
+        save(root);
+        String name = new File(Prefs.get(app).getString(Prefs.LAST_EXPORT, "")).getName();
+        assertTrue("problem shown: " + shown(root), shown(root).contains(name + " will not be uploaded: it could not be copied"));
+        assertTrue("way out shown: " + shown(root), shown(root).contains("tap Save the report again"));
+
+        assertTrue(outbox.delete());
+        save(root);
+        assertFalse("gone once a report is waiting: " + shown(root), shown(root).contains("will not be uploaded"));
+        assertTrue("waiting: " + shown(root), shown(root).contains("1 report waiting"));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void fullStorageIsNamedAsTheReason() {
+        IOException e = new IOException("write failed: ENOSPC (No space left on device)");
+        assertTrue(Uploader.queueProblem("report.zip", 4096, 1024, e).contains("storage is full (4 KB needed, 1 KB free)"));
+        assertFalse(Uploader.queueProblem("report.zip", 4096, 8192, e).contains("storage is full"));
+    }
+
+    private void save(View root) throws Exception {
+        find(root, "Save the report").performClick();
+        waitForBackgroundWork();
+        // The screen refreshes once a second.
+        idleFor(Duration.ofSeconds(2));
+    }
+
+    @Test
     public void deviceKeyIsCheckedWhenEntered() throws Exception {
         FakeServer.start("right-key");
         Uploader.status = "";

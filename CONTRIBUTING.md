@@ -14,6 +14,7 @@ repository folder, which git ignores).
   compile.
   The first run downloads Maven, and the Robolectric and JUnit versions that `test/pom.xml` names, into `$CAR_TOOLS/robolectric`.
   Renovate proposes their updates.
+  The smoke test also needs a newer Android platform than the app does; `run-tests.sh` names it.
 - `probe/build.sh` compiles and signs `probe/dist/car-probe.apk`.
 - `probe/release.sh "<notes>"` builds the committed source and offers it to the unit (see
   [Offering a build to the unit](#offering-a-build-to-the-unit)).

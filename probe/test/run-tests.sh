@@ -8,6 +8,11 @@ ROOT=$P
 source "$P/tools.sh"
 R=$TOOLS/robolectric
 
+# Robolectric's own classes name Android classes that are newer than the Android 14 the tests simulate, so its newest
+# supported platform has to be on the class path. When an update fails with a missing android.* class, raise this.
+TEST_JAR="$SDK/platforms/android-37.0/android.jar"
+[ -e "$TEST_JAR" ] || { echo "Missing $TEST_JAR. Install it with: sdkmanager 'platforms;android-37.0'" >&2; exit 1; }
+
 # renovate: datasource=maven depName=org.apache.maven:apache-maven
 MAVEN_VERSION=3.10.3
 
@@ -40,6 +45,8 @@ javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -cp "$CP" -d "
 # Robolectric downloads its Android jar into ~/.m2. A home inside the tools folder keeps that download (and the CI
 # cache) between runs; a fresh home each time fetched it again and ran into Maven Central's rate limit.
 mkdir -p "$R/home"
-java -Xmx1500m -Duser.home="$R/home" -cp "$W/classes:$CP" org.junit.runner.JUnitCore net.lipkau.binnacle.probe.SmokeTest > "$W/smoke.log" 2>&1 \
+# TEST_JAR comes last and only here, so the tests still compile against, and first look in, the platform the app uses.
+# Robolectric opens files for the simulated Android through a private field of java.io, which Java 17 blocks by default.
+java -Xmx1500m --add-opens=java.base/java.io=ALL-UNNAMED -Duser.home="$R/home" -cp "$W/classes:$CP:$TEST_JAR" org.junit.runner.JUnitCore net.lipkau.binnacle.probe.SmokeTest > "$W/smoke.log" 2>&1 \
   && { tail -2 "$W/smoke.log"; } \
   || { grep -v -E '^\s+at (org\.junit|java\.base|jdk\.|sun\.|org\.robolectric\.internal)' "$W/smoke.log" | tail -40; exit 1; }

@@ -11,15 +11,22 @@ import android.app.AlertDialog;
 import android.app.Application;
 import android.app.NotificationManager;
 import android.content.ComponentName;
+import android.content.ContentProvider;
+import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.database.Cursor;
 import android.location.Location;
 import android.location.LocationManager;
+import android.net.Uri;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -39,6 +46,7 @@ import org.robolectric.shadows.ShadowDialog;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -334,8 +342,50 @@ public class SmokeTest {
         assertTrue("call handling is described", system.contains("dialer role available"));
         String state = new String(Files.readAllBytes(new File(Report.dir(), "final-state.txt").toPath()), StandardCharsets.UTF_8);
         assertTrue("network state recorded", state.contains("== Network =="));
-        assertFalse("saved somewhere", Exporter.saveEverywhere(app, zip).isEmpty());
+        Robolectric.setupContentProvider(Downloads.class, MediaStore.AUTHORITY);
+        assertEquals(Collections.singletonList("Download folder on the unit"), Exporter.saveEverywhere(app, zip));
+        assertEquals(zip.getName(), Downloads.entry.getAsString(MediaStore.Downloads.DISPLAY_NAME));
+        assertEquals("visible to other apps", 0, (int) Downloads.entry.getAsInteger(MediaStore.MediaColumns.IS_PENDING));
+        assertEquals("complete copy", Checks.sha256(zip), Checks.sha256(Downloads.file));
         assertNoCrash();
+    }
+
+    /** The unit's Download folder. Keeps the last file that was saved to it. */
+    public static final class Downloads extends ContentProvider {
+        static File file;
+        static ContentValues entry;
+
+        @Override public boolean onCreate() {
+            file = new File(getContext().getCacheDir(), "downloaded");
+            return true;
+        }
+
+        @Override public Uri insert(Uri uri, ContentValues values) {
+            entry = new ContentValues(values);
+            return ContentUris.withAppendedId(uri, 1);
+        }
+
+        @Override public int update(Uri uri, ContentValues values, String where, String[] args) {
+            entry.putAll(values);
+            return 1;
+        }
+
+        @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode));
+        }
+
+        @Override public int delete(Uri uri, String where, String[] args) {
+            file.delete();
+            return 1;
+        }
+
+        @Override public Cursor query(Uri uri, String[] columns, String where, String[] args, String order) {
+            return null;
+        }
+
+        @Override public String getType(Uri uri) {
+            return "application/zip";
+        }
     }
 
     @Test

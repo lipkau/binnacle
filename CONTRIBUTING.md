@@ -18,6 +18,7 @@ Point `JAVA_HOME` and `ANDROID_HOME` at them, or set `CAR_TOOLS` to a folder hol
 - `launcher/compile.sh`, `launcher/test/run-tests.sh` and `launcher/build.sh` do the same for the launcher, through Car Probe's scripts and with its key.
   The signed APK is `launcher/dist/binnacle.apk`; `launcher/README.md` says how to install it.
   With `SCREENSHOTS=<folder>`, the launcher's tests also save its screens there as PNG files.
+  After changing a screen, run them with `SCREENSHOTS=$PWD/launcher/screenshots` and commit the pictures that `launcher/README.md` shows.
 - `probe/release.sh "<notes>"` builds the committed source and offers it to the unit (see
   [Offering a build to the unit](#offering-a-build-to-the-unit)).
 

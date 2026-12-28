@@ -82,7 +82,7 @@ public class LauncherTest {
     @Test
     public void radioShowsTheStationAndHasNoPause() throws Exception {
         allow();
-        MediaController radio = session("com.vendor.radio", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "Radio Swiss Jazz", "Now: Dave Brubeck");
+        MediaController radio = session("com.vendor.radio", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "Radio Swiss Jazz", "Dave Brubeck: Take Five");
         phone(PIXEL, "Pixel 10", 4, 3);
         phone(IPHONE, "iPhone", 2, 5);
         Activity home = home();
@@ -101,11 +101,13 @@ public class LauncherTest {
     public void playingMusicComesBeforeAPausedRadio() throws Exception {
         allow();
         session("com.vendor.radio", PlaybackState.STATE_PAUSED, SKIP, "SRF 3", null);
+        install("com.vendor.music", "Music");
         session("com.vendor.music", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "Take Five", "Dave Brubeck");
         Activity home = home();
         assertEquals("Take Five", text(home, R.id.title));
         assertEquals(View.VISIBLE, home.findViewById(R.id.play_pause).getVisibility());
         assertEquals("Pause", home.findViewById(R.id.play_pause).getContentDescription());
+        screenshot(home, "music");
     }
 
     @Test
@@ -160,6 +162,17 @@ public class LauncherTest {
     }
 
     @Test
+    public void opensTheTappedApp() throws Exception {
+        Activity apps = Robolectric.buildActivity(AppsActivity.class).setup().get();
+        idle();
+        screenshot(apps, "apps");
+        GridView grid = apps.findViewById(R.id.grid);
+        assertEquals("Air", ((Apps.App) grid.getItemAtPosition(0)).label);
+        grid.performItemClick(grid, 0, 0);
+        assertEquals("com.vendor.air", shadowOf(app).getNextStartedActivity().getComponent().getPackageName());
+    }
+
+    @Test
     public void showsOnlyWhatThePhoneSends() throws Exception {
         allow();
         Activity home = home();
@@ -197,6 +210,9 @@ public class LauncherTest {
         Activity setup = Robolectric.buildActivity(SetupActivity.class).setup().get();
         idle();
         screenshot(setup, "setup");
+        View rows = setup.findViewById(R.id.rows);
+        ((View) rows.getParent()).scrollTo(0, rows.getHeight());
+        screenshot(setup, "setup-home-screen");
         tap(setup, R.string.setup_home);
         assertEquals("net.lipkau.binnacle.launcher.HomeScreen", homeEntry());
         tap(setup, R.string.setup_home);

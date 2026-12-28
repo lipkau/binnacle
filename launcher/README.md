@@ -2,15 +2,57 @@
 
 The dashboard: one screen with the time, what is playing, the connected phones and the way into the other apps.
 
-- **Time:** a compass card. The lit ticks are the minutes, the needle is the hour.
-- **Radio and music:** the station or the track, with previous and next if the app offers them.
-  Whatever plays comes first, and the radio wins when both do.
-  The radio never gets a pause button.
-- **Phones:** the name, signal and battery of each phone connected for calls.
-  Tapping it opens the phone app.
-- **Radio, Android Auto / CarPlay, Phone:** open the apps chosen in Setup.
-  Binnacle chooses one itself if only one app fits.
-- **Apps:** every app on the unit, and Setup.
+The pictures show example data on a simulated unit.
+
+## Dashboard
+
+![The dashboard with the radio playing and two phones connected](screenshots/radio.png)
+
+| Area                   | Shows                                                                                             | A tap                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Compass card           | The time and date. The lit ticks are the minutes, the needle is the hour.                         | Does nothing.                                             |
+| Now playing            | The app's name in amber, then the station or track, then the artist or radio text.                | Opens the app that plays, or the radio when nothing does. |
+| Previous, next         | Only if the app offers them.                                                                      | Changes the station or track.                             |
+| Radio                  |                                                                                                   | Opens the radio app.                                      |
+| Android Auto / CarPlay |                                                                                                   | Opens the phone link app.                                 |
+| Phone                  | Each phone connected for calls: its name, its signal in five bars and its battery in five blocks. | Opens the phone app.                                      |
+| Apps                   |                                                                                                   | Opens the list of all apps.                               |
+
+Whatever plays comes first, and the radio wins when both do.
+The radio never gets a pause button; other apps do, if they offer it:
+
+![Music playing, with previous, pause and next](screenshots/music.png)
+
+Anything the unit doesn't send is left out: a phone without a known signal or battery shows only its name.
+"Finish setup" appears at the top right until both permissions are allowed:
+
+![The dashboard before setup, with nothing playing](screenshots/first-start.png)
+
+## Apps
+
+Every app on the unit by name.
+A tap opens it, and "Setup" is at the top right.
+
+![The list of all apps](screenshots/apps.png)
+
+If more than one app could be the radio, the phone link or the phone app, Binnacle doesn't guess.
+The first tap on that button asks which one, with the technical name below because the unit has two called ZLINK5.
+Binnacle remembers the choice and opens the app.
+
+![Choosing the Android Auto / CarPlay app](screenshots/choose.png)
+
+## Setup
+
+The two permissions with their reasons, and the three chosen apps.
+A tap on a row changes it.
+
+![Setup: permissions and chosen apps](screenshots/setup.png)
+
+Further down, Binnacle can be offered as the home screen, which is off after installing.
+
+![Setup: the home screen options](screenshots/setup-home-screen.png)
+
+## Privacy
 
 Binnacle has no internet permission, doesn't read notifications and stores nothing but the chosen apps.
 

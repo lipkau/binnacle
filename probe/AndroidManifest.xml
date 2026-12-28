@@ -3,8 +3,8 @@
      updates. 2.0 moved from app.carprobe.dynavin; see CONTRIBUTING.md. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="net.lipkau.binnacle.probe"
-    android:versionCode="5"
-    android:versionName="2.1">
+    android:versionCode="6"
+    android:versionName="2.2">
 
     <!-- Only for the probe server: uploading reports, checking the device key and fetching updates, all started by the user. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Only for the optional microphone level test in step 8, which keeps numbers and never the sound. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Only for the optional camera test in step 3, asked for when the user starts it while parked. It counts the
+         pictures each free camera sends and keeps no picture. Listing the cameras needs no permission. -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -31,6 +34,8 @@
 
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
         android:name=".ProbeApp"

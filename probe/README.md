@@ -15,6 +15,18 @@ calls and voice control use and whether a call uses wideband speech. The optiona
 the microphone permission. It keeps only numbers per microphone: levels, clipping and how the sound spreads over
 pitch bands. No sound is saved.
 
+To find out which hardware an app of our own could use without Dynavin's apps, the scan in step 3 writes `hardware/`.
+`hardware/summary.txt` answers that question in a few lines; the other files have the details.
+They cover the cameras Android lists to apps and what it says about each one, and the video inputs, serial ports and other device files the kernel has.
+They also say whether Android Automotive, a vehicle or radio service or a CAN interface exists, what the GPS receiver can do, and which USB devices are connected.
+For each device file the scan checks only whether Car Probe may read or write it.
+It never opens a device file: the serial port to the car's electronics belongs to Dynavin's own service, and reading it would take that service's data.
+Under `/sys` it reads only short names and types, never a hardware address, and writes nothing.
+If Car Probe has the location permission, the scan listens to the GPS receiver for 10 seconds and keeps only how many satellites of each system it saw and on which bands, not where the car is.
+While recording, the timeline notes when another app opens or releases a camera, such as Dynavin's reverse camera app.
+The optional camera test in step 3 needs the camera permission, which it asks for when you start it.
+It opens each camera that no other app is using for 4 seconds and keeps only whether pictures arrived, their size and how many per second; no picture is shown or saved.
+
 The optional drive test needs precise location. It adds `drives/*.tsv` with the GPS position, speed and distance next to
 every number the unit exposes, with their units and as precise as the unit sends them. Text from the unit, such as
 street names or messages, is left out, and so are values under keys that name contacts, accounts or phone numbers. Raw

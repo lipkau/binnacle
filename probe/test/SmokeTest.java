@@ -21,6 +21,9 @@ import android.content.pm.PackageInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.database.Cursor;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CameraMetadata;
 import android.location.Location;
 import android.location.LocationManager;
 import android.net.Uri;
@@ -41,6 +44,9 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowCameraCharacteristics;
+import org.robolectric.shadows.ShadowCameraManager;
 import org.robolectric.shadows.ShadowDialog;
 
 import java.io.ByteArrayInputStream;
@@ -335,7 +341,8 @@ public class SmokeTest {
             while (entries.hasMoreElements()) names.add(entries.nextElement().getName());
         }
         for (String expected : new String[] {"system.txt", "props.txt", "shell.txt", "settings.txt", "connections.txt",
-                "packages.tsv", "timeline.log", "final-state.txt", "logcat.txt", "scan-status.txt", "apks/MISSING.txt", "audio/inputs.txt", "audio/index.txt", Scan.ACTIONS_FILE}) {
+                "packages.tsv", "timeline.log", "final-state.txt", "logcat.txt", "scan-status.txt", "apks/MISSING.txt", "audio/inputs.txt", "audio/index.txt", Scan.ACTIONS_FILE,
+                Peripherals.SUMMARY, Peripherals.CAMERAS, Peripherals.DEVICES, Peripherals.CAR_DATA}) {
             assertTrue("report contains " + expected + " but has " + names, names.contains(expected));
         }
         String system = new String(Files.readAllBytes(new File(Report.dir(), "system.txt").toPath()), StandardCharsets.UTF_8);
@@ -386,6 +393,47 @@ public class SmokeTest {
         @Override public String getType(Uri uri) {
             return "application/zip";
         }
+    }
+
+    @Test
+    public void camerasAreInTheSummary() throws Exception {
+        addCamera("0", CameraMetadata.LENS_FACING_EXTERNAL, CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL);
+        Peripherals.scan(app);
+        String summary = read(Peripherals.SUMMARY);
+        assertTrue("camera listed: " + summary, summary.contains("camera API: 0 external EXTERNAL"));
+        assertTrue("sections: " + summary, summary.contains("== Car data ==") && summary.contains("== USB =="));
+        String cameras = read(Peripherals.CAMERAS);
+        assertTrue("details: " + cameras, cameras.contains("== Camera 0 ==") && cameras.contains("capabilities: backward_compatible"));
+        assertNoCrash();
+    }
+
+    @Test
+    public void cameraTestLeavesACameraInUseAlone() throws Exception {
+        addCamera("0", CameraMetadata.LENS_FACING_BACK, CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED);
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        // Robolectric never reports a camera free, as Android does for one another app has open.
+        Cameras.startOpenTest(app);
+        waitForBackgroundWork();
+        String test = read(Cameras.TEST_FILE);
+        assertTrue("not opened: " + test, test.contains("camera 0: in use by another app, not opened"));
+        assertTrue("finished: " + Cameras.testStatus, Cameras.testStatus.startsWith("Done"));
+        assertNoCrash();
+    }
+
+    private void addCamera(String id, int facing, int level) {
+        CameraCharacteristics ch = ShadowCameraCharacteristics.newCameraCharacteristics();
+        ShadowCameraCharacteristics shadow = Shadow.extract(ch);
+        shadow.set(CameraCharacteristics.LENS_FACING, facing);
+        shadow.set(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL, level);
+        shadow.set(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES,
+                new int[] {CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE});
+        ShadowCameraManager manager = Shadow.extract(app.getSystemService(CameraManager.class));
+        manager.addCamera(id, ch);
+    }
+
+    private static String read(String name) throws IOException {
+        Report.flush();
+        return new String(Files.readAllBytes(new File(Report.dir(), name).toPath()), StandardCharsets.UTF_8);
     }
 
     @Test
@@ -682,7 +730,8 @@ public class SmokeTest {
             boolean busy = false;
             for (Thread t : Thread.getAllStackTraces().keySet()) {
                 String n = t.getName();
-                busy |= n.equals("scan") || n.equals("export") || n.equals("save") || n.equals("snapshot") || n.equals("upload");
+                busy |= n.equals("scan") || n.equals("export") || n.equals("save") || n.equals("snapshot") || n.equals("upload")
+                        || n.equals("cameratest");
             }
             if (!busy) return;
         }

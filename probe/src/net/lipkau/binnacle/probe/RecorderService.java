@@ -87,6 +87,7 @@ public final class RecorderService extends Service {
     private AudioManager.OnModeChangedListener modeListener;
     private String lastRecording = "";
     private ConnectivityManager.NetworkCallback networkCallback;
+    private android.hardware.camera2.CameraManager.AvailabilityCallback cameraCallback;
     private long lastUsage;
     private String lastInterfaces = "";
     private String lastUsb = "";
@@ -126,6 +127,7 @@ public final class RecorderService extends Service {
         safe("vendor receiver", this::registerVendorReceivers);
         safe("audio", this::registerAudio);
         safe("network", this::registerNetwork);
+        safe("camera", () -> cameraCallback = Cameras.watch(this, handler));
         handler.post(poll);
     }
 
@@ -204,6 +206,9 @@ public final class RecorderService extends Service {
         if (recordingCallback != null) safe("audio", () -> audio.unregisterAudioRecordingCallback(recordingCallback));
         if (modeListener != null && Build.VERSION.SDK_INT >= 31) safe("audio", () -> audio.removeOnModeChangedListener(modeListener));
         if (networkCallback != null) safe("network", () -> getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkCallback));
+        if (cameraCallback != null) {
+            safe("camera", () -> getSystemService(android.hardware.camera2.CameraManager.class).unregisterAvailabilityCallback(cameraCallback));
+        }
         BluetoothAdapter adapter = adapter();
         for (int i = 0; adapter != null && i < proxies.size(); i++) {
             int key = proxies.keyAt(i);

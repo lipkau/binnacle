@@ -78,7 +78,7 @@ final class Scan {
         void update(String text);
     }
 
-    private interface Section {
+    interface Section {
         void run() throws Exception;
     }
 
@@ -97,6 +97,7 @@ final class Scan {
             Report.write("audio/inputs.txt", Audio.inputs(c));
             Audio.configFiles();
         });
+        section(progress, failed, status, "Cameras, devices and car data", () -> Peripherals.scan(c));
         section(progress, failed, status, "Installed apps", () -> packages(c, progress));
         Report.write("scan-status.txt", status.toString());
         progress.update(failed.isEmpty() ? "Finished" : "Finished, but these parts failed: " + String.join(", ", failed));
@@ -270,7 +271,7 @@ final class Scan {
     }
 
     /** Adds one titled block; a failure is noted in place so the rest of the report survives. */
-    private static void part(StringBuilder s, String title, Section body) {
+    static void part(StringBuilder s, String title, Section body) {
         s.append("\n== ").append(title).append(" ==\n");
         try {
             body.run();

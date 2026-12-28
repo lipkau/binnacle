@@ -15,6 +15,7 @@ Never run `probe/build.sh` or `launcher/build.sh` without the original key in pl
 
 - Never commit the signing key (`probe/signing/probe.keystore`) or a signed APK. An APK signed with any other key
   can't update the app on the unit.
+- Sign every app in this repository with the one existing key, until the owner decides otherwise. Never create another.
 - Car Probe's package name is `net.lipkau.binnacle.probe`, and the launcher's is `net.lipkau.binnacle.launcher`.
   Never change one: the unit treats another package name as another app, so it would stop taking updates.
 - `probe/release.sh` offers a build to the unit within a minute: the server reads `~/car-probe-releases` on this

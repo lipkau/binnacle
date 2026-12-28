@@ -1,0 +1,326 @@
+package net.lipkau.binnacle.launcher;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.Application;
+import android.app.NotificationManager;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothProfile;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSession;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.GridView;
+import android.widget.TextView;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+
+/** What the dashboard shows and does on a simulated Android 14, on the smallest screen the unit might report. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34, application = BinnacleApp.class, qualifiers = "w853dp-h480dp-land-hdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class LauncherTest {
+    private static final long SKIP = PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS;
+    private static final long PAUSE = PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE;
+    private static final String PIXEL = "AA:BB:CC:00:00:01";
+    private static final String IPHONE = "AA:BB:CC:00:00:02";
+    private Application app;
+
+    @Before
+    public void setUp() {
+        app = RuntimeEnvironment.getApplication();
+        install("com.vendor.radio", "Radio");
+        install("com.vendor.btphone", "Phone");
+        install("com.vendor.air", "Air");
+        // As on the unit: two apps with the same name.
+        install("com.zjinnova.zlink", "ZLINK5");
+        install("com.zjinnova.zlink2", "ZLINK5");
+    }
+
+    @Test
+    public void startsWithoutAnyPermission() throws Exception {
+        Activity home = home();
+        assertEquals(View.VISIBLE, home.findViewById(R.id.finish_setup).getVisibility());
+        assertEquals("Radio", text(home, R.id.title));
+        gone(home, R.id.previous, R.id.next, R.id.play_pause, R.id.phones);
+        screenshot(home, "first-start");
+        home.findViewById(R.id.finish_setup).performClick();
+        assertEquals(SetupActivity.class.getName(), shadowOf(app).getNextStartedActivity().getComponent().getClassName());
+    }
+
+    @Test
+    public void radioShowsTheStationAndHasNoPause() throws Exception {
+        allow();
+        MediaController radio = session("com.vendor.radio", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "Radio Swiss Jazz", "Dave Brubeck: Take Five");
+        phone(PIXEL, "Pixel 10", 4, 3);
+        phone(IPHONE, "iPhone", 2, 5);
+        Activity home = home();
+        assertEquals("Radio Swiss Jazz", text(home, R.id.title));
+        gone(home, R.id.finish_setup, R.id.play_pause);
+        assertEquals(View.VISIBLE, home.findViewById(R.id.next).getVisibility());
+        screenshot(home, "radio");
+
+        shadowOf(radio).setMetadata(metadata("SRF 3", null));
+        shadowOf(radio).executeOnMetadataChanged(metadata("SRF 3", null));
+        idle();
+        assertEquals("SRF 3", text(home, R.id.title));
+    }
+
+    @Test
+    public void playingMusicComesBeforeAPausedRadio() throws Exception {
+        allow();
+        session("com.vendor.radio", PlaybackState.STATE_PAUSED, SKIP, "SRF 3", null);
+        install("com.vendor.music", "Music");
+        session("com.vendor.music", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "Take Five", "Dave Brubeck");
+        Activity home = home();
+        assertEquals("Take Five", text(home, R.id.title));
+        assertEquals(View.VISIBLE, home.findViewById(R.id.play_pause).getVisibility());
+        assertEquals("Pause", home.findViewById(R.id.play_pause).getContentDescription());
+        screenshot(home, "music");
+    }
+
+    @Test
+    public void radioComesFirstWhenBothPlay() throws Exception {
+        allow();
+        session("com.vendor.music", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "Take Five", null);
+        session("com.vendor.radio", PlaybackState.STATE_PLAYING, 0, "SRF 3", null);
+        Activity home = home();
+        assertEquals("SRF 3", text(home, R.id.title));
+        gone(home, R.id.previous, R.id.next);
+    }
+
+    @Test
+    public void hasNoPauseWhileTheRadioIsUnknown() throws Exception {
+        allow();
+        install("com.vendor.dab", "DAB Radio");
+        session("com.vendor.radio", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "SRF 3", null);
+        Activity home = home();
+        assertNull(Apps.get(app, Apps.Role.RADIO));
+        assertEquals("SRF 3", text(home, R.id.title));
+        gone(home, R.id.play_pause);
+    }
+
+    @Test
+    public void survivesASessionWhoseAppDied() throws Exception {
+        allow();
+        session(null, PlaybackState.STATE_PLAYING, PAUSE, "Gone", null);
+        assertEquals("Radio", text(home(), R.id.title));
+    }
+
+    @Test
+    public void opensTheRadioButAsksWhichOfTwoPhoneLinks() throws Exception {
+        Activity home = home();
+        home.findViewById(R.id.radio).performClick();
+        assertEquals("com.vendor.radio", shadowOf(app).getNextStartedActivity().getComponent().getPackageName());
+        home.findViewById(R.id.link).performClick();
+        Intent choose = shadowOf(app).getNextStartedActivity();
+        assertEquals(AppsActivity.class.getName(), choose.getComponent().getClassName());
+
+        Activity apps = Robolectric.buildActivity(AppsActivity.class, choose).setup().get();
+        idle();
+        GridView grid = apps.findViewById(R.id.grid);
+        screenshot(apps, "choose");
+        for (int i = 0; i < grid.getCount(); i++) {
+            if (!((Apps.App) grid.getItemAtPosition(i)).component.getPackageName().equals("com.zjinnova.zlink2")) continue;
+            grid.performItemClick(grid, i, i);
+            break;
+        }
+        assertTrue(apps.isFinishing());
+        assertEquals("com.zjinnova.zlink2", Apps.get(app, Apps.Role.LINK).getPackageName());
+        assertEquals("com.zjinnova.zlink2", shadowOf(app).getNextStartedActivity().getComponent().getPackageName());
+    }
+
+    @Test
+    public void opensTheTappedApp() throws Exception {
+        Activity apps = Robolectric.buildActivity(AppsActivity.class).setup().get();
+        idle();
+        screenshot(apps, "apps");
+        GridView grid = apps.findViewById(R.id.grid);
+        assertEquals("Air", ((Apps.App) grid.getItemAtPosition(0)).label);
+        grid.performItemClick(grid, 0, 0);
+        assertEquals("com.vendor.air", shadowOf(app).getNextStartedActivity().getComponent().getPackageName());
+    }
+
+    @Test
+    public void showsOnlyWhatThePhoneSends() throws Exception {
+        allow();
+        Activity home = home();
+        gone(home, R.id.phones);
+        connection(PIXEL, "Pixel 10", BluetoothProfile.STATE_CONNECTED);
+        View row = ((ViewGroup) home.findViewById(R.id.phones)).getChildAt(0);
+        assertEquals("Pixel 10", ((TextView) row.findViewById(R.id.name)).getText().toString());
+        assertEquals(View.GONE, row.findViewById(R.id.signal).getVisibility());
+        assertEquals(View.GONE, row.findViewById(R.id.battery).getVisibility());
+
+        // Each event carries one change and must leave the other value alone.
+        send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_SIGNAL, 4), PIXEL);
+        send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_BATTERY, 3), PIXEL);
+        Phones.Phone phone = BinnacleApp.of(app).phones.list().get(0);
+        assertEquals(4, phone.signal());
+        assertEquals(60, phone.battery);
+        send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_SERVICE, 0), PIXEL);
+        assertEquals(0, phone.signal());
+        send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_SIGNAL, 3), PIXEL);
+        assertEquals(0, phone.signal());
+        send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_SERVICE, 1), PIXEL);
+        assertEquals(3, phone.signal());
+
+        // A watch's battery doesn't make it a phone.
+        send(new Intent(Phones.BATTERY_CHANGED).putExtra(Phones.EXTRA_BATTERY_PERCENT, 50), IPHONE);
+        assertEquals(1, BinnacleApp.of(app).phones.list().size());
+
+        connection(PIXEL, "Pixel 10", BluetoothProfile.STATE_DISCONNECTED);
+        gone(home, R.id.phones);
+    }
+
+    @Test
+    public void becomesAHomeScreenOnlyWhenTheOwnerTurnsItOn() throws Exception {
+        assertNull(homeEntry());
+        Activity setup = Robolectric.buildActivity(SetupActivity.class).setup().get();
+        idle();
+        screenshot(setup, "setup");
+        View rows = setup.findViewById(R.id.rows);
+        ((View) rows.getParent()).scrollTo(0, rows.getHeight());
+        screenshot(setup, "setup-home-screen");
+        tap(setup, R.string.setup_home);
+        assertEquals("net.lipkau.binnacle.launcher.HomeScreen", homeEntry());
+        tap(setup, R.string.setup_home);
+        assertNull(homeEntry());
+    }
+
+    private String homeEntry() {
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(app.getPackageName());
+        ResolveInfo found = app.getPackageManager().resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
+        return found == null ? null : found.activityInfo.name;
+    }
+
+    private void tap(Activity setup, int name) {
+        ViewGroup rows = setup.findViewById(R.id.rows);
+        for (int i = 0; i < rows.getChildCount(); i++) {
+            View row = rows.getChildAt(i);
+            if (!((TextView) row.findViewById(R.id.name)).getText().toString().equals(app.getString(name))) continue;
+            row.performClick();
+            return;
+        }
+        throw new AssertionError("No row " + app.getString(name));
+    }
+
+    private Activity home() throws Exception {
+        Activity home = Robolectric.buildActivity(HomeActivity.class).setup().get();
+        idle();
+        return home;
+    }
+
+    /** Waits for the app list, then for everything it posted. */
+    private void idle() throws Exception {
+        AppsActivity.LOADER.submit(() -> { }).get();
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private void allow() {
+        shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT);
+        shadowOf(app.getSystemService(NotificationManager.class))
+                .setNotificationListenerAccessGranted(new ComponentName(app, MediaAccess.class), true);
+        BinnacleApp.of(app).connect();
+    }
+
+    private MediaController session(String pkg, int state, long actions, String title, String subtitle) {
+        MediaController c = new MediaController(app, new MediaSession(app, String.valueOf(pkg)).getSessionToken());
+        shadowOf(c).setPackageName(pkg);
+        shadowOf(c).setPlaybackState(new PlaybackState.Builder().setState(state, 0, 1).setActions(actions).build());
+        shadowOf(c).setMetadata(metadata(title, subtitle));
+        shadowOf(app.getSystemService(MediaSessionManager.class)).addController(c);
+        return c;
+    }
+
+    private static MediaMetadata metadata(String title, String subtitle) {
+        return new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle).build();
+    }
+
+    private void phone(String address, String name, int signal, int battery) {
+        connection(address, name, BluetoothProfile.STATE_CONNECTED);
+        send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_SIGNAL, signal).putExtra(Phones.EXTRA_BATTERY, battery), address);
+    }
+
+    private void connection(String address, String name, int state) {
+        shadowOf(BluetoothAdapter.getDefaultAdapter().getRemoteDevice(address)).setAlias(name);
+        send(new Intent(Phones.CONNECTION_CHANGED).putExtra(BluetoothProfile.EXTRA_STATE, state), address);
+    }
+
+    private void send(Intent intent, String address) {
+        BluetoothDevice device = BluetoothAdapter.getDefaultAdapter().getRemoteDevice(address);
+        app.sendBroadcast(intent.putExtra(BluetoothDevice.EXTRA_DEVICE, device));
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private void install(String pkg, String label) {
+        ApplicationInfo ai = new ApplicationInfo();
+        ai.packageName = pkg;
+        ai.nonLocalizedLabel = label;
+        ActivityInfo activity = new ActivityInfo();
+        activity.packageName = pkg;
+        activity.name = pkg + ".Main";
+        activity.nonLocalizedLabel = label;
+        activity.exported = true;
+        activity.applicationInfo = ai;
+        PackageInfo pi = new PackageInfo();
+        pi.packageName = pkg;
+        pi.applicationInfo = ai;
+        shadowOf(app.getPackageManager()).installPackage(pi);
+        shadowOf(app.getPackageManager()).addOrUpdateActivity(activity);
+        IntentFilter launchable = new IntentFilter(Intent.ACTION_MAIN);
+        launchable.addCategory(Intent.CATEGORY_LAUNCHER);
+        shadowOf(app.getPackageManager()).addIntentFilterForActivity(new ComponentName(pkg, activity.name), launchable);
+    }
+
+    private static String text(Activity a, int id) {
+        return ((TextView) a.findViewById(id)).getText().toString();
+    }
+
+    private static void gone(Activity a, int... ids) {
+        for (int id : ids) assertEquals(a.getResources().getResourceEntryName(id), View.GONE, a.findViewById(id).getVisibility());
+    }
+
+    private static void screenshot(Activity a, String name) throws Exception {
+        String folder = System.getenv("SCREENSHOTS");
+        if (folder == null) return;
+        View screen = a.getWindow().getDecorView();
+        Bitmap image = Bitmap.createBitmap(screen.getWidth(), screen.getHeight(), Bitmap.Config.ARGB_8888);
+        screen.draw(new Canvas(image));
+        try (OutputStream out = new FileOutputStream(new File(folder, name + ".png"))) {
+            image.compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+}

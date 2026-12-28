@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Never change the package name: the unit treats another package name as another app, so it would stop taking
+     updates. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="net.lipkau.binnacle.launcher"
+    android:versionCode="1"
+    android:versionName="0.1">
+
+    <!-- Names the connected phones and receives their signal and battery levels. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!-- The apps on the unit that can be opened. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".BinnacleApp"
+        android:allowBackup="false"
+        android:icon="@drawable/ic_binnacle"
+        android:label="@string/app_name"
+        android:theme="@style/Binnacle">
+
+        <activity
+            android:name=".HomeActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Off until the owner turns it on in Setup, so that installing Binnacle changes nothing on the unit. With
+             another home app than Dynavin's as the default, the display behind the steering wheel lost the station and
+             the directions. Android stores the default home app under this name, so never rename it. -->
+        <activity-alias
+            android:name=".HomeScreen"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".HomeActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity android:name=".AppsActivity" android:exported="false" />
+        <activity android:name=".SetupActivity" android:exported="false" />
+
+        <service
+            android:name=".MediaAccess"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

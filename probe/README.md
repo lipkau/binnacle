@@ -43,4 +43,4 @@ A newer report also contains the earlier recordings.
 Updates are checked against their checksum, version and signing certificate before Android asks you to install them.
 The server can't send the unit anything else.
 
-[CONTRIBUTING.md](../CONTRIBUTING.md#car-probe) covers building and testing.
+[CONTRIBUTING.md](../CONTRIBUTING.md#the-android-apps) covers building and testing.

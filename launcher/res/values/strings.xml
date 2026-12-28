@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Binnacle</string>
+
+    <string name="radio">Radio</string>
+    <string name="link">Android Auto / CarPlay</string>
+    <string name="phone">Phone</string>
+    <string name="apps">Apps</string>
+    <string name="setup">Setup</string>
+    <string name="close">Close</string>
+
+    <string name="finish_setup">Finish setup</string>
+    <string name="open_radio">Tap to open the radio</string>
+    <string name="previous">Previous</string>
+    <string name="next">Next</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="signal">Signal %1$d of 5</string>
+    <string name="battery">Battery about %1$d percent</string>
+    <string name="cannot_open">This app can\'t be opened. Choose another one in Setup.</string>
+
+    <string name="choose_app">Choose: %1$s</string>
+    <string name="not_chosen">Not chosen</string>
+    <string name="allowed">Allowed</string>
+    <string name="not_allowed">Not allowed</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="setup_media">Notification access</string>
+    <string name="setup_media_why">Android only shows Binnacle the station and the music with this. Binnacle doesn\'t read notifications.</string>
+    <string name="setup_bluetooth">Nearby devices</string>
+    <string name="setup_bluetooth_why">For the connected phones, their signal and their battery.</string>
+    <string name="setup_app_info">App info</string>
+    <string name="setup_app_info_why">If Android calls notification access a restricted setting: open this, tap the three dots, then “Allow restricted settings”.</string>
+    <string name="setup_home">Offer Binnacle as home screen</string>
+    <string name="setup_home_why">Off, the Home button keeps opening the Dynavin screen. As the home screen, Binnacle may stop the display behind the steering wheel from showing the station and directions.</string>
+    <string name="setup_home_choose">Default home app</string>
+    <string name="setup_home_choose_why">Android\'s own list. Choose the Dynavin screen here to go back.</string>
+    <string name="no_settings">The Dynavin doesn\'t have this settings screen.</string>
+    <string name="open">Open</string>
+</resources>

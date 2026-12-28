@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compiles build/aligned.apk, unsigned, without Gradle. build.sh signs it; tests and CI use it as it is.
+# Compiles build/aligned.apk, unsigned, without Gradle, from the app's own source and shared/. build.sh signs it; tests and CI use it as it is.
 #   probe/compile.sh [app folder]     Car Probe by default; launcher/compile.sh passes its own folder
 # Tools: the JDK and the Android build-tools and platform that tools.sh names. Point JAVA_HOME and ANDROID_HOME at
 # them, or set CAR_TOOLS to a folder holding jdk/ and sdk/ (default: .tools in the repository).
@@ -18,7 +18,7 @@ version=()
 "$BT/aapt2" link -I "$JAR" --manifest "$APP/AndroidManifest.xml" --java "$OUT/gen" \
   --min-sdk-version 29 --target-sdk-version 34 "${version[@]}" -o "$OUT/unsigned.apk" "$OUT/res.zip"
 
-find "$APP/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
+find "$APP/src" "$ROOT/../shared/src" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -d "$OUT/classes" @"$OUT/sources.txt"
 find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$OUT/dex" @"$OUT/classes.txt"

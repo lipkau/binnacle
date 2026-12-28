@@ -1,5 +1,7 @@
 package net.lipkau.binnacle.probe;
 
+import net.lipkau.binnacle.shared.Checks;
+
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
@@ -8,6 +10,7 @@ import java.util.TreeSet;
 
 /** JVM checks for the logic that does not need a device. Usage: LogicTest path/to/classes.dex */
 public final class LogicTest {
+    private static final String PROBE = "net.lipkau.binnacle.probe";
     private static int failures;
 
     public static void main(String[] args) throws Exception {
@@ -81,19 +84,19 @@ public final class LogicTest {
         drive("odd key hidden", "Am Hauptweg", 1, "<key>=1");
         drive("nothing", "x", null, "x=null");
 
-        Checks.Update offered = update("abc", 100, Checks.PACKAGE, 4, "cert");
-        check("good update accepted", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "cert"), 3, "cert") == null);
-        check("wrong checksum refused", Checks.updateProblem(offered, update("abd", 100, Checks.PACKAGE, 4, "cert"), 3, "cert") != null);
-        check("wrong size refused", Checks.updateProblem(offered, update("abc", 101, Checks.PACKAGE, 4, "cert"), 3, "cert") != null);
-        check("other app refused", Checks.updateProblem(offered, update("abc", 100, "com.evil", 4, "cert"), 3, "cert") != null);
-        check("unannounced version refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 5, "cert"), 3, "cert") != null);
-        check("same version refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "cert"), 4, "cert") != null);
-        check("other key refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "other"), 3, "cert") != null);
-        check("newer release offered", Checks.isUpdate(update("abc", 100, Checks.PACKAGE, 4, "cert"), 3));
-        check("same version not offered", !Checks.isUpdate(update("abc", 100, Checks.PACKAGE, 4, "cert"), 4));
-        check("old package not offered", !Checks.isUpdate(update("abc", 100, "app.carprobe.dynavin", 9, "cert"), 3));
-        check("no release not offered", !Checks.isUpdate(null, 3));
-        check("unknown own key refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "cert"), 3, null) != null);
+        Checks.Update offered = update("abc", 100, PROBE, 4, "cert");
+        check("good update accepted", Checks.updateProblem(offered, update("abc", 100, PROBE, 4, "cert"), PROBE, 3, "cert") == null);
+        check("wrong checksum refused", Checks.updateProblem(offered, update("abd", 100, PROBE, 4, "cert"), PROBE, 3, "cert") != null);
+        check("wrong size refused", Checks.updateProblem(offered, update("abc", 101, PROBE, 4, "cert"), PROBE, 3, "cert") != null);
+        check("other app refused", Checks.updateProblem(offered, update("abc", 100, "com.evil", 4, "cert"), PROBE, 3, "cert") != null);
+        check("unannounced version refused", Checks.updateProblem(offered, update("abc", 100, PROBE, 5, "cert"), PROBE, 3, "cert") != null);
+        check("same version refused", Checks.updateProblem(offered, update("abc", 100, PROBE, 4, "cert"), PROBE, 4, "cert") != null);
+        check("other key refused", Checks.updateProblem(offered, update("abc", 100, PROBE, 4, "other"), PROBE, 3, "cert") != null);
+        check("newer release offered", Checks.isUpdate(update("abc", 100, PROBE, 4, "cert"), PROBE, 3));
+        check("same version not offered", !Checks.isUpdate(update("abc", 100, PROBE, 4, "cert"), PROBE, 4));
+        check("old package not offered", !Checks.isUpdate(update("abc", 100, "app.carprobe.dynavin", 9, "cert"), PROBE, 3));
+        check("no release not offered", !Checks.isUpdate(null, PROBE, 3));
+        check("unknown own key refused", Checks.updateProblem(offered, update("abc", 100, PROBE, 4, "cert"), PROBE, 3, null) != null);
         check("sha256", Checks.sha256("abc".getBytes()).equals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 
         Set<String> garbage = new TreeSet<>();

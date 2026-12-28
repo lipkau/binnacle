@@ -13,7 +13,7 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 COPY --from=build /out/server /server
 # Named volumes inherit this ownership, so the non-root user can store reports.
 COPY --from=build --chown=65532:65532 /out/data /data
-# /releases is mounted read-only from the coding host, where probe/release.sh writes each build.
+# /releases is mounted read-only from the coding host, where probe/release.sh and launcher/release.sh write each build.
 ENV ADDR=:8080 DATA_DIR=/data RELEASES_DIR=/releases
 EXPOSE 8080
 VOLUME /data

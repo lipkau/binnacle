@@ -20,6 +20,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.content.pm.Signature;
 import android.database.Cursor;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
@@ -35,6 +36,9 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 
+import net.lipkau.binnacle.shared.Checks;
+import net.lipkau.binnacle.shared.DeviceKey;
+
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -45,6 +49,7 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowBinder;
 import org.robolectric.shadows.ShadowCameraCharacteristics;
 import org.robolectric.shadows.ShadowCameraManager;
 import org.robolectric.shadows.ShadowDialog;
@@ -537,6 +542,41 @@ public class SmokeTest {
         assertEquals(Arrays.asList("GET /v1/update", "GET /v1/update"), FakeServer.requests);
         controller.pause().stop().destroy();
         assertNoCrash();
+    }
+
+    @Test
+    public void deviceKeyGoesOnlyToAppsWithTheSameSignature() throws Exception {
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").apply();
+        Robolectric.setupContentProvider(DeviceKeyProvider.class, DeviceKey.PROVIDER.getAuthority());
+        signedApp("net.lipkau.binnacle.launcher", 20001, app.getPackageName());
+        signedApp("com.evil", 20002, null);
+
+        ShadowBinder.setCallingUid(20001);
+        assertEquals("right-key", DeviceKey.fromCarProbe(app));
+        ShadowBinder.setCallingUid(20002);
+        assertNull(DeviceKey.fromCarProbe(app));
+        try {
+            app.getContentResolver().call(DeviceKey.PROVIDER, DeviceKey.METHOD, null, null);
+            throw new AssertionError("gave the key to another app");
+        } catch (SecurityException expected) {
+            // As it should.
+        } finally {
+            ShadowBinder.reset();
+        }
+    }
+
+    /** Installs an app signed like {@code sameAs}, or with a key of its own. */
+    private void signedApp(String pkg, int uid, String sameAs) {
+        PackageInfo pi = new PackageInfo();
+        pi.packageName = pkg;
+        pi.applicationInfo = new ApplicationInfo();
+        pi.applicationInfo.packageName = pkg;
+        pi.applicationInfo.uid = uid;
+        pi.signatures = new Signature[] {new Signature(sameAs == null ? "bb" : "aa")};
+        shadowOf(app.getPackageManager()).installPackage(pi);
+        shadowOf(app.getPackageManager()).setPackagesForUid(uid, pkg);
+        shadowOf(app.getPackageManager()).getInternalMutablePackageInfo(app.getPackageName()).signatures =
+                new Signature[] {new Signature("aa")};
     }
 
     @Test

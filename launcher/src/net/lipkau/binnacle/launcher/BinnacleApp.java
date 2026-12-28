@@ -7,6 +7,7 @@ import android.content.Context;
 public final class BinnacleApp extends Application {
     Phones phones;
     Media media;
+    Updates updates;
 
     static BinnacleApp of(Context context) {
         return (BinnacleApp) context.getApplicationContext();
@@ -17,6 +18,7 @@ public final class BinnacleApp extends Application {
         super.onCreate();
         phones = new Phones(this);
         media = new Media(this);
+        updates = new Updates(this);
         connect();
     }
 

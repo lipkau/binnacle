@@ -2,7 +2,6 @@ package net.lipkau.binnacle.launcher;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -12,9 +11,8 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
-import android.widget.Toast;
 
-/** Permissions, which app is which, and whether Binnacle may be the home screen. */
+/** Permissions, which app is which, whether Binnacle may be the home screen, Wi-Fi and updates. */
 public final class SetupActivity extends Activity {
     private ComponentName homeScreen;
 
@@ -28,6 +26,18 @@ public final class SetupActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        BinnacleApp.of(this).updates.attach(this, this::show);
+    }
+
+    @Override
+    protected void onStop() {
+        BinnacleApp.of(this).updates.detach(this);
+        super.onStop();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         BinnacleApp.of(this).connect();
@@ -38,7 +48,7 @@ public final class SetupActivity extends Activity {
         BinnacleApp app = BinnacleApp.of(this);
         ((ViewGroup) findViewById(R.id.rows)).removeAllViews();
         row(R.string.setup_media, R.string.setup_media_why, allowed(app.media.allowed()),
-                () -> open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+                () -> Screens.open(this, new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         row(R.string.setup_app_info, R.string.setup_app_info_why, getString(R.string.open), this::openAppInfo);
         row(R.string.setup_bluetooth, R.string.setup_bluetooth_why, allowed(app.phones.allowed()), () -> {
             if (app.phones.allowed()) {
@@ -57,7 +67,14 @@ public final class SetupActivity extends Activity {
             show();
         });
         row(R.string.setup_home_choose, R.string.setup_home_choose_why, getString(R.string.open),
-                () -> open(new Intent(Settings.ACTION_HOME_SETTINGS)));
+                () -> Screens.open(this, new Intent(Settings.ACTION_HOME_SETTINGS)));
+        row(R.string.wifi, R.string.setup_wifi_why, getString(R.string.open), () -> Screens.wifi(this));
+        Updates updates = app.updates;
+        View update = row(R.string.setup_updates, R.string.setup_updates_why,
+                getString(updates.offered == null ? R.string.update_check : R.string.update_show), () -> {
+                    if (updates.offered == null) updates.check(); else updates.offer(this);
+                });
+        if (updates.status != null) ((TextView) update.findViewById(R.id.why)).setText(updates.status);
     }
 
     @Override
@@ -86,7 +103,7 @@ public final class SetupActivity extends Activity {
         }
     }
 
-    private void row(int name, int why, CharSequence value, Runnable action) {
+    private View row(int name, int why, CharSequence value, Runnable action) {
         ViewGroup rows = findViewById(R.id.rows);
         View row = getLayoutInflater().inflate(R.layout.setup_row, rows, false);
         ((TextView) row.findViewById(R.id.name)).setText(name);
@@ -95,18 +112,10 @@ public final class SetupActivity extends Activity {
         ((TextView) row.findViewById(R.id.value)).setText(value);
         row.setOnClickListener(v -> action.run());
         rows.addView(row);
+        return row;
     }
 
     private void openAppInfo() {
-        open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
-    }
-
-    /** Dynavin may have removed some of Android's settings screens. */
-    private void open(Intent settings) {
-        try {
-            startActivity(settings);
-        } catch (ActivityNotFoundException | SecurityException e) {
-            Toast.makeText(this, R.string.no_settings, Toast.LENGTH_LONG).show();
-        }
+        Screens.open(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
     }
 }

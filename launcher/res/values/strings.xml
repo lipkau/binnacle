@@ -37,4 +37,28 @@
     <string name="setup_home_choose_why">Android\'s own list. Choose the Dynavin screen here to go back.</string>
     <string name="no_settings">The Dynavin doesn\'t have this settings screen.</string>
     <string name="open">Open</string>
+
+    <string name="wifi">Wi-Fi</string>
+    <string name="setup_wifi_why">Android\'s own screen for choosing a network.</string>
+    <string name="setup_updates">Updates</string>
+    <string name="setup_updates_why">On Wi-Fi, the dashboard looks for a newer Binnacle by itself. It installs one only after you tap and confirm.</string>
+    <string name="update_check">Check now</string>
+    <string name="update_show">Install</string>
+    <string name="update_available">Update</string>
+    <string name="update_asking">Asking the server…</string>
+    <string name="update_found">Version %1$s is available.</string>
+    <string name="update_none">Binnacle is up to date.</string>
+    <string name="update_offline">No connection to the server. Check the Wi-Fi.</string>
+    <string name="update_no_key">Binnacle gets the device key from Car Probe, which has none to give. Update Car Probe in its step 1, and check the key in its step 13.</string>
+    <string name="update_key_refused">The server doesn\'t accept the device key. Change it in step 13 of Car Probe; Binnacle takes it from there.</string>
+    <string name="update_title">Install Binnacle %1$s?</string>
+    <string name="update_install">I\'m parked: install</string>
+    <string name="update_later">Not now</string>
+    <string name="update_allow">Open the setting</string>
+    <string name="update_allow_why">Android first has to allow Binnacle to install apps. Turn that on, then come back and tap the update again.</string>
+    <string name="update_downloading">Downloading…</string>
+    <string name="update_confirm">Android asks you to confirm the update.</string>
+    <string name="update_failed">The update couldn\'t be downloaded. Try again.</string>
+    <string name="update_left">Not installed, because Binnacle wasn\'t on the screen any more. Try again.</string>
+    <string name="update_not_installed">The update wasn\'t installed.</string>
 </resources>

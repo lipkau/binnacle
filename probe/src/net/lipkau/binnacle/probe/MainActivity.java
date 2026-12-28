@@ -30,6 +30,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import net.lipkau.binnacle.shared.Checks;
+import net.lipkau.binnacle.shared.Installer;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -115,7 +118,7 @@ public final class MainActivity extends Activity {
 
     /** After an update, Android may have turned notification access off. Step 1 shows it; go there if it is off. */
     private void noticeUpdate() {
-        long current = Updater.installedVersion(this);
+        long current = Installer.installedVersion(this);
         long seen = prefs.getLong(Prefs.SEEN_VERSION, current);
         prefs.edit().putLong(Prefs.SEEN_VERSION, current).apply();
         if (seen == current) return;
@@ -737,7 +740,7 @@ public final class MainActivity extends Activity {
         input.setHint("Device key");
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Device key for the probe server")
-                .setMessage("Type the key exactly as given. It stays in Car Probe and never goes into a report. "
+                .setMessage("Type the key exactly as given. Only Binnacle can read it from Car Probe, and it never goes into a report. "
                         + "After you save it, Car Probe asks the server whether it is right.")
                 .setView(input)
                 .setPositiveButton("Save", (d, w) -> {

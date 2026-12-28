@@ -2,6 +2,9 @@ package net.lipkau.binnacle.probe;
 
 import android.content.Context;
 
+import net.lipkau.binnacle.shared.Checks;
+import net.lipkau.binnacle.shared.Server;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -96,7 +99,7 @@ final class Uploader {
         status = "Checking the device key…";
         new Thread(() -> {
             try {
-                Server.checkKey(key);
+                Reports.checkKey(key);
                 status = "The server accepts the device key.";
             } catch (Server.Failure f) {
                 status = "Device key not confirmed: " + f.getMessage();
@@ -162,7 +165,7 @@ final class Uploader {
         }
         for (int attempt = 0; ; attempt++) {
             try {
-                Server.upload(zip, sha256, key, (done, total) ->
+                Reports.upload(zip, sha256, key, (done, total) ->
                         status = "Uploading report " + number + " of " + count + ": " + done * 100 / Math.max(1, total) + "%");
                 Report.event("UPLOAD", zip.getName() + " received by the server, sha256 " + sha256);
                 zip.delete();

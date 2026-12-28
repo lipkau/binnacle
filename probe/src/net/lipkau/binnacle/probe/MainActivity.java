@@ -31,6 +31,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -51,6 +53,7 @@ public final class MainActivity extends Activity {
 
     private static final int REQUEST_PERMISSIONS = 1;
     private static final int REQUEST_SAVE = 2;
+    private static final int REQUEST_KEY_FILE = 3;
     private static final Pattern RADIO_APP = Pattern.compile("radio|tuner|\\bdab|\\bfm\\b");
     private static final Pattern PHONE_APP = Pattern.compile("zlink|z-link|qlink|q-link|carlink|carplay|autokit|zjinnova");
 
@@ -683,6 +686,7 @@ public final class MainActivity extends Activity {
                 + "internet. Do it while parked: Android Auto uses Wi-Fi too, and joining another network can disturb it.");
         liveUpload = status();
         add(button(prefs.contains(Prefs.DEVICE_KEY) ? "Change the device key" : "Enter the device key", false, v -> enterKey()), dp(64));
+        add(button("Load the key from the USB stick", false, v -> pickKeyFile()), dp(64));
         add(button("I'm parked: upload now", true, v -> whenParked(this::upload)), dp(68));
     }
 
@@ -709,12 +713,15 @@ public final class MainActivity extends Activity {
         return Uploader.status.isEmpty() ? queue : Uploader.status + "\n" + queue;
     }
 
+    /** The running check or upload uses the old key, so its answer would be shown for the new one. */
+    private boolean keyBusy() {
+        if (!Uploader.running()) return false;
+        Toast.makeText(this, "Wait until the upload or key check finishes", Toast.LENGTH_LONG).show();
+        return true;
+    }
+
     private void enterKey() {
-        // The running check or upload uses the old key, so its answer would be shown for the new one.
-        if (Uploader.running()) {
-            Toast.makeText(this, "Wait until the upload or key check finishes", Toast.LENGTH_LONG).show();
-            return;
-        }
+        if (keyBusy()) return;
         android.widget.EditText input = new android.widget.EditText(this);
         input.setSingleLine(true);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
@@ -727,10 +734,7 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Save", (d, w) -> {
                     String key = input.getText().toString().trim();
                     if (key.isEmpty()) return;
-                    prefs.edit().putString(Prefs.DEVICE_KEY, key).apply();
-                    Report.event("UPLOAD", "device key entered");
-                    Uploader.status = "Device key saved, not checked yet.";
-                    render();
+                    saveKey(key, "device key entered");
                     whenParked(() -> Uploader.checkKey(this));
                 })
                 .setNeutralButton("Remove the key", (d, w) -> {
@@ -738,6 +742,65 @@ public final class MainActivity extends Activity {
                     render();
                 })
                 .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Only the event goes into the report, never the key. */
+    private void saveKey(String key, String event) {
+        prefs.edit().putString(Prefs.DEVICE_KEY, key).apply();
+        Report.event("UPLOAD", event);
+        Uploader.status = "Device key saved, not checked yet.";
+        render();
+    }
+
+    /** Typing a 24-character key on the touchscreen is error-prone, so it can come from device-key.txt on the stick. */
+    private void pickKeyFile() {
+        if (keyBusy()) return;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*");
+        try {
+            startActivityForResult(intent, REQUEST_KEY_FILE);
+        } catch (RuntimeException e) {
+            Report.error("key file picker", e);
+            Toast.makeText(this, "This unit's file picker did not open. Tap Enter the device key and type it.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void loadKeyFile(Uri file) {
+        new Thread(() -> {
+            String key;
+            try (InputStream in = getContentResolver().openInputStream(file)) {
+                if (in == null) throw new FileNotFoundException("the file picker gave no file");
+                key = DeviceKey.fromFile(DeviceKey.head(in));
+            } catch (DeviceKey.NotAKey e) {
+                runOnUiThread(() -> keyFileNotUsed(e.getMessage()));
+                return;
+            } catch (Exception e) {
+                Report.error("read key file", e);
+                runOnUiThread(() -> keyFileNotUsed("Could not read the file: " + e.getMessage()));
+                return;
+            }
+            runOnUiThread(() -> {
+                if (keyBusy()) return;
+                saveKey(key, "device key loaded from file");
+                Uploader.status = "Device key loaded from the file, not checked yet. Delete device-key.txt from the USB stick now.";
+                if (isFinishing()) return;
+                new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                        .setTitle("Delete device-key.txt now")
+                        .setMessage("Car Probe has saved the key. Delete device-key.txt from the USB stick now, with the "
+                                + "file manager or on your computer: anyone who has the stick could use the key.")
+                        .setPositiveButton("OK", (d, w) -> whenParked(() -> Uploader.checkKey(this)))
+                        .setCancelable(false)
+                        .show();
+            });
+        }, "key file").start();
+    }
+
+    private void keyFileNotUsed(String why) {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Key file not used")
+                .setMessage(why)
+                .setPositiveButton("OK", null)
                 .show();
     }
 
@@ -836,6 +899,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQUEST_KEY_FILE) {
+            if (result == RESULT_OK && data != null && data.getData() != null) loadKeyFile(data.getData());
+            return;
+        }
         if (request != REQUEST_SAVE) return;
         // The report the picker was opened for, even if another one was saved while it was open.
         String path = prefs.getString(Prefs.SAVE_TARGET, null);

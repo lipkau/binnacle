@@ -1,7 +1,10 @@
 package net.lipkau.binnacle.probe;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -95,6 +98,24 @@ public final class LogicTest {
         check("unknown own key refused", Checks.updateProblem(offered, update("abc", 100, Checks.PACKAGE, 4, "cert"), 3, null) != null);
         check("sha256", Checks.sha256("abc".getBytes()).equals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 
+        String madeUp = "Q7wErT9yUi0pAs1dFg2hJk3L";
+        check("key file read", madeUp.equals(DeviceKey.fromFile(madeUp.getBytes())));
+        check("key file with newline", madeUp.equals(DeviceKey.fromFile((madeUp + "\n").getBytes())));
+        check("key file with CRLF", madeUp.equals(DeviceKey.fromFile((madeUp + "\r\n").getBytes())));
+        check("key file with BOM", madeUp.equals(DeviceKey.fromFile(("\uFEFF" + madeUp + "\r\n").getBytes(StandardCharsets.UTF_8))));
+        keyRefused("empty key file", "", "empty");
+        keyRefused("blank key file", "\uFEFF \r\n", "empty");
+        keyRefused("multi-line key file", madeUp + "\n" + madeUp + "\n", "more than one line");
+        keyRefused("hash in key file", Checks.sha256(madeUp.getBytes()) + "\n", "belongs on the probe server");
+        keyRefused("labelled key file", "key: " + madeUp, "space");
+        keyRefused("short key file", "abc123", "not a device key");
+        keyRefused("non-ASCII key file", madeUp + "\u00e4", "characters");
+        byte[] big = new byte[DeviceKey.MAX_FILE_BYTES + 1];
+        Arrays.fill(big, (byte) 'a');
+        keyRefused("large key file", new String(big, StandardCharsets.US_ASCII), "too large");
+        check("key file head limited", DeviceKey.head(new ByteArrayInputStream(new byte[4096])).length == DeviceKey.MAX_FILE_BYTES + 1);
+        check("short key file read whole", DeviceKey.head(new ByteArrayInputStream(madeUp.getBytes())).length == madeUp.length());
+
         Set<String> garbage = new TreeSet<>();
         DexStrings.read(new byte[200], garbage);
         DexStrings.read(new byte[] {'d', 'e', 'x'}, garbage);
@@ -154,6 +175,16 @@ public final class LogicTest {
         StringBuilder got = new StringBuilder();
         DriveFilter.collect(key, value, (k, v) -> got.append(got.length() == 0 ? "" : " ").append(k).append('=').append(v));
         check("drive: " + name + " -> " + got, expected.contentEquals(got));
+    }
+
+    private static void keyRefused(String name, String file, String reason) {
+        try {
+            DeviceKey.fromFile(file.getBytes(StandardCharsets.UTF_8));
+            check(name + " refused", false);
+        } catch (DeviceKey.NotAKey e) {
+            check(name + " refused for its reason -> " + e.getMessage(), e.getMessage().contains(reason));
+            check(name + " not repeated in the message", file.trim().isEmpty() || !e.getMessage().contains(file.trim()));
+        }
     }
 
     private static void check(String name, boolean ok) {

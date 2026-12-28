@@ -23,6 +23,9 @@ timeline keeps only a few event types. Outside the drive file, positions and pla
 
 Car Probe uses the internet only when you tap a button for it: uploading reports, checking for updates and checking the device key on `https://probe.services.lipkau.net`.
 The device key is entered once in step 13 and never goes into a report.
+Instead of typing it, you can load it from a file on the USB stick: write only the key, not its SHA-256 hash, into `device-key.txt` on the stick, for example on Linux with `printf %s "$key" > /run/media/$USER/<stick>/device-key.txt`.
+Then tap "Load the key from the USB stick" in step 13 and pick the file.
+Car Probe accepts a file that holds one key and nothing else, and asks you to delete the file from the stick right away, because anyone with the stick could use the key.
 Car Probe asks the server whether the key is right when you save it, and again before it sends a report.
 The outbox keeps the newest five saved reports, each until the server confirms it has exactly that file.
 If a saved report can't be copied into the outbox, for example because the storage is full, step 13 says so and what to do.

@@ -564,6 +564,55 @@ public class SmokeTest {
                 && Uploader.status.contains("report-1-large.zip stays waiting: The report is larger"));
     }
 
+    @Test
+    public void deviceKeyLoadsFromTheUsbStick() throws Exception {
+        String key = "Zx8Cv7Bn6Mm5Lk4Jh3Gf2Dd1";
+        FakeServer.start(key);
+        Uploader.status = "";
+        Prefs.get(app).edit().clear().putInt(Prefs.STEP, 12).putString(Prefs.STEP_NAME, "Save the report").apply();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        View root = controller.get().getWindow().getDecorView();
+
+        pickKeyFile(controller.get(), root, Checks.sha256(key.getBytes(StandardCharsets.UTF_8)) + "\n");
+        AlertDialog refused = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue("hash refused", shadowOf(refused).getMessage().toString().contains("The hash belongs on the probe server"));
+        assertFalse("no key saved", Prefs.get(app).contains(Prefs.DEVICE_KEY));
+        refused.dismiss();
+
+        pickKeyFile(controller.get(), root, "\uFEFF" + key + "\r\n");
+        AlertDialog delete = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue("asks to delete the file", shadowOf(delete).getTitle().toString().contains("Delete device-key.txt"));
+        assertEquals(key, Prefs.get(app).getString(Prefs.DEVICE_KEY, null));
+        delete.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        idle();
+        ((AlertDialog) ShadowDialog.getLatestDialog()).getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("key confirmed: " + shown(root), shown(root).contains("The server accepts the device key."));
+
+        controller.pause().stop().destroy();
+        Report.flush();
+        String timeline = new String(Files.readAllBytes(new File(Report.dir(), "timeline.log").toPath()), StandardCharsets.UTF_8);
+        assertTrue("load recorded", timeline.contains("device key loaded from file"));
+        assertFalse("key never in the report", timeline.contains(key));
+        assertNoCrash();
+    }
+
+    /** Taps the load button in step 13 and picks a file with this content. */
+    private void pickKeyFile(MainActivity activity, View root, String content) throws Exception {
+        find(root, "Load the key from the USB stick").performClick();
+        idle();
+        Intent picker = shadowOf(activity).getNextStartedActivityForResult().intent;
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.getAction());
+        File file = new File(app.getCacheDir(), "device-key.txt");
+        Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        shadowOf(activity).receiveResult(picker, MainActivity.RESULT_OK, new Intent().setData(Uri.fromFile(file)));
+        waitForBackgroundWork();
+        // The screen refreshes once a second.
+        idleFor(Duration.ofSeconds(2));
+    }
+
     /** Types a key in step 13, saves it and confirms that the car is parked. */
     private void enterKey(View root, String button, String key) throws Exception {
         find(root, button).performClick();
@@ -682,7 +731,8 @@ public class SmokeTest {
             boolean busy = false;
             for (Thread t : Thread.getAllStackTraces().keySet()) {
                 String n = t.getName();
-                busy |= n.equals("scan") || n.equals("export") || n.equals("save") || n.equals("snapshot") || n.equals("upload");
+                busy |= n.equals("scan") || n.equals("export") || n.equals("save") || n.equals("snapshot") || n.equals("upload")
+                        || n.equals("key file");
             }
             if (!busy) return;
         }

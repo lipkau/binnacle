@@ -31,8 +31,14 @@ Car Probe: diagnostic app for the Dynavin
    If the stick does not show up or saving fails, tap "Choose the USB stick again".
    Last resort: a copy is in the unit's Download folder; copy it to the stick with the file manager.
 6. To send the report over the internet instead: connect the Dynavin to Wi-Fi while parked,
-   tap "Enter the device key" once and wait until the server accepts it,
-   then tap "I'm parked: upload now".
+   give Car Probe the device key once in step 13 and wait until the server accepts it,
+   then tap "I'm parked: upload now". There are two ways to give it the key:
+   a. Load it from this stick. On a Linux computer, write the key into a file on the stick:
+        printf %s "$key" > /run/media/$USER/<stick>/device-key.txt
+      Only the key goes in the file, not its SHA-256 hash: the hash belongs on the server.
+      In Car Probe, tap "Load the key from the USB stick" and pick device-key.txt.
+      Then delete device-key.txt from the stick right away: anyone with the stick could use the key.
+   b. Tap "Enter the device key" and type it.
    Otherwise bring back the file binnacle-probe-report-....zip.
 7. Updates: in step 1, tap "I'm parked: check for updates". Car Probe checks a new version
    before Android asks you to install it. Do not install updates the Dynavin itself offers.

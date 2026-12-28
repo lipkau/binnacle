@@ -59,8 +59,15 @@ final class Media {
 
     private void watch(List<MediaController> active) {
         for (MediaController c : sessions) c.unregisterCallback(callback);
-        sessions = active == null ? Collections.emptyList() : new ArrayList<>(active);
-        for (MediaController c : sessions) c.registerCallback(callback, handler);
+        sessions = new ArrayList<>();
+        if (active != null) {
+            for (MediaController c : active) {
+                // Null when the app died just now. Android remembers the name once it is known, so later calls are safe.
+                if (c.getPackageName() == null) continue;
+                c.registerCallback(callback, handler);
+                sessions.add(c);
+            }
+        }
         onChange.run();
     }
 

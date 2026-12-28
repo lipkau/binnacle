@@ -87,7 +87,7 @@ final class Apps {
     static void open(Activity from, Role role) {
         ComponentName app = get(from, role);
         if (app == null) {
-            from.startActivity(AppsActivity.choose(from, role));
+            from.startActivity(AppsActivity.choose(from, role).putExtra(AppsActivity.EXTRA_OPEN, true));
         } else {
             open(from, app);
         }

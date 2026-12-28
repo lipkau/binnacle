@@ -18,6 +18,8 @@ import java.util.concurrent.Executors;
 /** All apps: to open one, or to choose the one for a role. */
 public final class AppsActivity extends Activity {
     static final ExecutorService LOADER = Executors.newSingleThreadExecutor();
+    /** Whether to open the chosen app too: the dashboard asked because someone wanted to use it. */
+    static final String EXTRA_OPEN = "open";
     private static final String EXTRA_ROLE = "role";
     private Apps.Role role;
 
@@ -47,11 +49,8 @@ public final class AppsActivity extends Activity {
     }
 
     private void tapped(Apps.App app) {
-        if (role == null) {
-            Apps.open(this, app.component);
-        } else {
-            Apps.set(this, role, app.component);
-        }
+        if (role != null) Apps.set(this, role, app.component);
+        if (role == null || getIntent().getBooleanExtra(EXTRA_OPEN, false)) Apps.open(this, app.component);
         finish();
     }
 

@@ -36,10 +36,15 @@ final class Phones {
 
     static final class Phone {
         String name;
-        /** 0 to 5, or UNKNOWN. */
-        int signal = UNKNOWN;
+        private boolean service = true;
+        private int strength = UNKNOWN;
         /** 0 to 100 in steps of 20 or finer, or UNKNOWN. */
         int battery = UNKNOWN;
+
+        /** 0 to 5, or UNKNOWN. */
+        int signal() {
+            return service ? strength : 0;
+        }
     }
 
     private final Context context;
@@ -106,8 +111,8 @@ final class Phones {
             case AG_EVENT:
                 // An event carries only what changed.
                 Phone phone = phone(device);
-                phone.signal = within(intent.getIntExtra(EXTRA_SIGNAL, phone.signal), STEPS);
-                if (intent.getIntExtra(EXTRA_SERVICE, 1) == 0) phone.signal = 0;
+                phone.strength = within(intent.getIntExtra(EXTRA_SIGNAL, phone.strength), STEPS);
+                phone.service = intent.getIntExtra(EXTRA_SERVICE, phone.service ? 1 : 0) != 0;
                 int steps = within(intent.getIntExtra(EXTRA_BATTERY, UNKNOWN), STEPS);
                 if (steps != UNKNOWN) phone.battery = steps * 100 / STEPS;
                 break;

@@ -99,11 +99,12 @@ public final class HomeActivity extends Activity {
 
         show(R.id.previous, playing != null && Media.can(playing, PlaybackState.ACTION_SKIP_TO_PREVIOUS));
         show(R.id.next, playing != null && Media.can(playing, PlaybackState.ACTION_SKIP_TO_NEXT));
-        // Pausing live radio makes no sense, so the radio never gets this button.
+        // Pausing live radio makes no sense, so the radio never gets this button. Until the radio app is known, any
+        // session could be the radio.
         ImageButton playPause = findViewById(R.id.play_pause);
         boolean pause = playing != null && Media.isPlaying(playing);
         long action = pause ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY;
-        show(R.id.play_pause, !isRadio && Media.can(playing, action | PlaybackState.ACTION_PLAY_PAUSE));
+        show(R.id.play_pause, radio != null && !isRadio && Media.can(playing, action | PlaybackState.ACTION_PLAY_PAUSE));
         playPause.setImageResource(pause ? R.drawable.ic_pause : R.drawable.ic_play);
         playPause.setContentDescription(getString(pause ? R.string.pause : R.string.play));
     }
@@ -116,8 +117,8 @@ public final class HomeActivity extends Activity {
             View row = getLayoutInflater().inflate(R.layout.phone_row, rows, false);
             ((TextView) row.findViewById(R.id.name)).setText(phone.name == null ? getString(R.string.phone) : phone.name);
             LevelView signal = row.findViewById(R.id.signal);
-            signal.show(false, phone.signal);
-            signal.setContentDescription(getString(R.string.signal, phone.signal));
+            signal.show(false, phone.signal());
+            signal.setContentDescription(getString(R.string.signal, phone.signal()));
             LevelView battery = row.findViewById(R.id.battery);
             battery.show(true, phone.battery);
             battery.setContentDescription(getString(R.string.battery, phone.battery));

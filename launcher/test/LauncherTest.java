@@ -104,6 +104,7 @@ public class LauncherTest {
         session("com.vendor.music", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "Take Five", "Dave Brubeck");
         Activity home = home();
         assertEquals("Take Five", text(home, R.id.title));
+        assertEquals(View.VISIBLE, home.findViewById(R.id.play_pause).getVisibility());
         assertEquals("Pause", home.findViewById(R.id.play_pause).getContentDescription());
     }
 
@@ -115,6 +116,24 @@ public class LauncherTest {
         Activity home = home();
         assertEquals("SRF 3", text(home, R.id.title));
         gone(home, R.id.previous, R.id.next);
+    }
+
+    @Test
+    public void hasNoPauseWhileTheRadioIsUnknown() throws Exception {
+        allow();
+        install("com.vendor.dab", "DAB Radio");
+        session("com.vendor.radio", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "SRF 3", null);
+        Activity home = home();
+        assertNull(Apps.get(app, Apps.Role.RADIO));
+        assertEquals("SRF 3", text(home, R.id.title));
+        gone(home, R.id.play_pause);
+    }
+
+    @Test
+    public void survivesASessionWhoseAppDied() throws Exception {
+        allow();
+        session(null, PlaybackState.STATE_PLAYING, PAUSE, "Gone", null);
+        assertEquals("Radio", text(home(), R.id.title));
     }
 
     @Test
@@ -137,6 +156,7 @@ public class LauncherTest {
         }
         assertTrue(apps.isFinishing());
         assertEquals("com.zjinnova.zlink2", Apps.get(app, Apps.Role.LINK).getPackageName());
+        assertEquals("com.zjinnova.zlink2", shadowOf(app).getNextStartedActivity().getComponent().getPackageName());
     }
 
     @Test
@@ -154,10 +174,14 @@ public class LauncherTest {
         send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_SIGNAL, 4), PIXEL);
         send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_BATTERY, 3), PIXEL);
         Phones.Phone phone = BinnacleApp.of(app).phones.list().get(0);
-        assertEquals(4, phone.signal);
+        assertEquals(4, phone.signal());
         assertEquals(60, phone.battery);
         send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_SERVICE, 0), PIXEL);
-        assertEquals(0, phone.signal);
+        assertEquals(0, phone.signal());
+        send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_SIGNAL, 3), PIXEL);
+        assertEquals(0, phone.signal());
+        send(new Intent(Phones.AG_EVENT).putExtra(Phones.EXTRA_SERVICE, 1), PIXEL);
+        assertEquals(3, phone.signal());
 
         // A watch's battery doesn't make it a phone.
         send(new Intent(Phones.BATTERY_CHANGED).putExtra(Phones.EXTRA_BATTERY_PERCENT, 50), IPHONE);
@@ -216,7 +240,7 @@ public class LauncherTest {
     }
 
     private MediaController session(String pkg, int state, long actions, String title, String subtitle) {
-        MediaController c = new MediaController(app, new MediaSession(app, pkg).getSessionToken());
+        MediaController c = new MediaController(app, new MediaSession(app, String.valueOf(pkg)).getSessionToken());
         shadowOf(c).setPackageName(pkg);
         shadowOf(c).setPlaybackState(new PlaybackState.Builder().setState(state, 0, 1).setActions(actions).build());
         shadowOf(c).setMetadata(metadata(title, subtitle));

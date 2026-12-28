@@ -76,6 +76,8 @@ func TestEveryDeviceEndpointNeedsTheKey(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{http.MethodGet, "/v1/update"},
 		{http.MethodGet, "/v1/apk/1"},
+		{http.MethodGet, "/v1/launcher/update"},
+		{http.MethodGet, "/v1/launcher/apk/1"},
 		{http.MethodPut, "/v1/reports/" + sha},
 	} {
 		for _, key := range []string{"", "wrong"} {
@@ -332,7 +334,7 @@ func TestNoReleaseMeansNoUpdate(t *testing.T) {
 func TestServesAValidRelease(t *testing.T) {
 	cfg := testConfig(t)
 	apk := fakeAPK(t, []byte("certificate"))
-	writeRelease(t, cfg.releasesDir, apk, 4)
+	writeRelease(t, cfg.releasesDir, probeApp, apk, 4)
 	s := newTestServer(t, cfg)
 
 	w := do(s, http.MethodGet, "/v1/update", testKey, nil)
@@ -349,21 +351,62 @@ func TestServesAValidRelease(t *testing.T) {
 	}
 }
 
+// Each app gets its own builds: Car Probe must never be offered the launcher, nor the other way round.
+func TestServesEachAppItsOwnRelease(t *testing.T) {
+	cfg := testConfig(t)
+	probe := fakeAPK(t, []byte("certificate"))
+	launcher := append([]byte("PK\x03\x04 launcher"), probe...)
+	// The appended bytes move the central directory, which the end record points at.
+	binary.LittleEndian.PutUint32(launcher[len(launcher)-6:], uint32(len(launcher)-22-4))
+	writeRelease(t, cfg.releasesDir, launcherApp, launcher, 7)
+	s := newTestServer(t, cfg)
+	if w := do(s, http.MethodGet, "/v1/update", testKey, nil); w.Code != http.StatusNotFound {
+		t.Fatalf("Car Probe without a release: %d %s", w.Code, w.Body)
+	}
+
+	writeRelease(t, cfg.releasesDir, probeApp, probe, 4)
+	s = newTestServer(t, cfg)
+	for _, c := range []struct {
+		base, pkg string
+		version   int
+		apk       []byte
+	}{
+		{"/v1", "net.lipkau.binnacle.probe", 4, probe},
+		{"/v1/launcher", "net.lipkau.binnacle.launcher", 7, launcher},
+	} {
+		var u update
+		w := do(s, http.MethodGet, c.base+"/update", testKey, nil)
+		if err := json.Unmarshal(w.Body.Bytes(), &u); err != nil || u.Package != c.pkg || u.VersionCode != c.version {
+			t.Errorf("%s/update: %d %s", c.base, w.Code, w.Body)
+		}
+		w = do(s, http.MethodGet, fmt.Sprintf("%s/apk/%d", c.base, c.version), testKey, nil)
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), c.apk) {
+			t.Errorf("%s/apk/%d: %d", c.base, c.version, w.Code)
+		}
+	}
+
+	// A Car Probe build in the launcher's folder.
+	writeRelease(t, cfg.releasesDir, app{pkg: probeApp.pkg, folder: launcherApp.folder, apk: launcherApp.apk}, probe, 8)
+	if _, err := loadRelease(cfg.releasesDir, launcherApp); err == nil {
+		t.Error("offers the launcher another app")
+	}
+}
+
 func TestRefusesAReleaseThatCannotInstall(t *testing.T) {
 	cfg := testConfig(t)
 	apk := fakeAPK(t, []byte("certificate"))
-	writeRelease(t, cfg.releasesDir, apk, 4)
-	if err := os.WriteFile(filepath.Join(cfg.releasesDir, apkName(4)), append(apk, 0), 0o600); err != nil {
+	writeRelease(t, cfg.releasesDir, probeApp, apk, 4)
+	if err := os.WriteFile(filepath.Join(cfg.releasesDir, probeApp.apkName(4)), append(apk, 0), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadRelease(cfg.releasesDir); err == nil {
+	if _, err := loadRelease(cfg.releasesDir, probeApp); err == nil {
 		t.Error("accepted an APK that doesn't match its checksum")
 	}
 
 	probeCert = "0000000000000000000000000000000000000000000000000000000000000000"
 	defer resetProbeCert()
-	writeRelease(t, cfg.releasesDir, apk, 4)
-	if _, err := loadRelease(cfg.releasesDir); err == nil {
+	writeRelease(t, cfg.releasesDir, probeApp, apk, 4)
+	if _, err := loadRelease(cfg.releasesDir, probeApp); err == nil {
 		t.Error("accepted an APK signed with another key")
 	}
 }
@@ -371,7 +414,7 @@ func TestRefusesAReleaseThatCannotInstall(t *testing.T) {
 // A release written before Car Probe moved to net.lipkau.binnacle.probe stays in the folder until the next release.sh.
 func TestOffersNothingForTheOldPackage(t *testing.T) {
 	cfg := testConfig(t)
-	writeRelease(t, cfg.releasesDir, fakeAPK(t, []byte("certificate")), 4)
+	writeRelease(t, cfg.releasesDir, probeApp, fakeAPK(t, []byte("certificate")), 4)
 	defer resetProbeCert()
 	path := filepath.Join(cfg.releasesDir, "update.json")
 	raw, err := os.ReadFile(path)
@@ -405,7 +448,7 @@ func TestNewBuildsAreOfferedWithoutARestart(t *testing.T) {
 	}
 	apk := fakeAPK(t, []byte("certificate"))
 	for _, version := range []int{4, 5} {
-		writeRelease(t, cfg.releasesDir, apk, version)
+		writeRelease(t, cfg.releasesDir, probeApp, apk, version)
 		// A new file in the same nanosecond would look unchanged; real publishes are seconds apart.
 		later := time.Now().Add(time.Duration(version) * time.Second)
 		_ = os.Chtimes(filepath.Join(cfg.releasesDir, "update.json"), later, later)
@@ -420,7 +463,7 @@ func TestNewBuildsAreOfferedWithoutARestart(t *testing.T) {
 	}
 
 	// A broken publish is withheld, not served and not fatal.
-	if err := os.WriteFile(filepath.Join(cfg.releasesDir, apkName(5)), []byte("truncated"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.releasesDir, probeApp.apkName(5)), []byte("truncated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	later := time.Now().Add(time.Minute)
@@ -465,20 +508,24 @@ func mustIPs(list ...string) (out []net.IP) {
 
 func resetProbeCert() { probeCert = probeCertSHA256 }
 
-func writeRelease(t *testing.T, dir string, apk []byte, versionCode int) {
+func writeRelease(t *testing.T, releasesDir string, a app, apk []byte, versionCode int) {
 	t.Helper()
+	dir := filepath.Join(releasesDir, a.folder)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	sum := sha256.Sum256(apk)
 	cert, err := apkCertSHA256(apk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := update{Package: probePackage, VersionCode: versionCode, VersionName: "1.3", SHA256: hex.EncodeToString(sum[:]),
+	u := update{Package: a.pkg, VersionCode: versionCode, VersionName: "1.3", SHA256: hex.EncodeToString(sum[:]),
 		Size: int64(len(apk)), CertSHA256: cert, Notes: "test"}
 	raw, _ := json.Marshal(u)
 	if err := os.WriteFile(filepath.Join(dir, "update.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, apkName(versionCode)), apk, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, a.apkName(versionCode)), apk, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

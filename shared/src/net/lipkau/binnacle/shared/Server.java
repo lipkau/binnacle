@@ -1,11 +1,10 @@
-package net.lipkau.binnacle.probe;
+package net.lipkau.binnacle.shared;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,11 +16,15 @@ import java.nio.charset.StandardCharsets;
 import javax.net.ssl.HttpsURLConnection;
 
 /**
- * The probe server: uploads reports and fetches updates, nothing else. The server can't send the unit anything on its
- * own. Every request carries the device key, which never goes into a report or the log.
+ * The probe server. It can't send the unit anything on its own. Every request carries the device key, which never goes
+ * into a report or the log.
  */
-final class Server {
-    static final String BASE = "https://probe.services.lipkau.net";
+public final class Server {
+    /** Where the releases of each app are. */
+    public static final String PROBE = "/v1";
+    public static final String LAUNCHER = "/v1/launcher";
+
+    private static final String BASE = "https://probe.services.lipkau.net";
     private static final int CONNECT_MS = 15_000;
     private static final int READ_MS = 60_000;
     private static final int MAX_ANSWER = 64 * 1024;
@@ -30,79 +33,33 @@ final class Server {
      * A request that failed. {@code retry} says whether trying again later can help, and {@code onlyThisReport} whether
      * the server may still take another report.
      */
-    static final class Failure extends IOException {
-        final boolean retry;
-        final boolean onlyThisReport;
+    public static class Failure extends IOException {
+        public final boolean retry;
+        public final boolean onlyThisReport;
 
-        Failure(String message, boolean retry) {
+        public Failure(String message, boolean retry) {
             this(message, retry, false);
         }
 
-        Failure(String message, boolean retry, boolean onlyThisReport) {
+        public Failure(String message, boolean retry, boolean onlyThisReport) {
             super(message);
             this.retry = retry;
             this.onlyThisReport = onlyThisReport;
         }
     }
 
-    interface Progress {
-        void bytes(long done, long total);
+    /** The server doesn't know this device key. */
+    public static final class KeyRefused extends Failure {
+        KeyRefused() {
+            super("The server doesn't accept this device key. Check it in step 13 of Car Probe.", false);
+        }
     }
 
     private Server() {}
 
-    /** Returns if the server accepts the device key. Asking for the update needs the key and transfers almost nothing. */
-    static void checkKey(String key) throws IOException {
-        update(key);
-    }
-
-    /** Uploads one report and returns once the server confirmed it holds exactly this file. */
-    static void upload(File zip, String sha256, String key, Progress progress) throws IOException {
-        // The server refuses a wrong key without reading the report. While a large one is still being sent, that looks
-        // like a lost connection.
-        checkKey(key);
-        try {
-            put(zip, sha256, key, progress);
-        } catch (Failure f) {
-            throw f;
-        } catch (IOException e) {
-            // The server answered a moment ago. A proxy that refuses a large report without reading it looks like this too.
-            throw new Failure("The connection broke while the report was being sent (" + e.getClass().getSimpleName()
-                    + "). If this happens again, save it to USB instead.", true, true);
-        }
-    }
-
-    private static void put(File zip, String sha256, String key, Progress progress) throws IOException {
-        HttpURLConnection http = open("/v1/reports/" + sha256, key);
-        try {
-            http.setRequestMethod("PUT");
-            http.setDoOutput(true);
-            http.setFixedLengthStreamingMode(zip.length());
-            http.setRequestProperty("Content-Type", "application/zip");
-            long done = 0;
-            byte[] buffer = new byte[65536];
-            try (InputStream in = new FileInputStream(zip); OutputStream out = http.getOutputStream()) {
-                int n;
-                while ((n = in.read(buffer)) > 0) {
-                    out.write(buffer, 0, n);
-                    done += n;
-                    progress.bytes(done, zip.length());
-                }
-            }
-            int code = http.getResponseCode();
-            String answer = answer(http, code);
-            if (code != 200 && code != 201) throw failure(code, answer);
-            if (!sha256.equals(json(answer).optString("sha256"))) {
-                throw new Failure("The server confirmed a different file. Try again.", true);
-            }
-        } finally {
-            http.disconnect();
-        }
-    }
-
-    /** The released version, or null if the server offers none. */
-    static Checks.Update update(String key) throws IOException {
-        HttpURLConnection http = open("/v1/update", key);
+    /** The released version of the app at {@link #PROBE} or {@link #LAUNCHER}, or null if the server offers none. */
+    public static Checks.Update update(String app, String key) throws IOException {
+        HttpURLConnection http = open(app + "/update", key);
         try {
             int code = http.getResponseCode();
             String answer = answer(http, code);
@@ -124,8 +81,8 @@ final class Server {
     }
 
     /** Downloads the released APK to {@code target}, refusing anything larger than announced. */
-    static void download(Checks.Update u, File target, String key) throws IOException {
-        HttpURLConnection http = open("/v1/apk/" + u.versionCode, key);
+    public static void download(String app, Checks.Update u, File target, String key) throws IOException {
+        HttpURLConnection http = open(app + "/apk/" + u.versionCode, key);
         try {
             int code = http.getResponseCode();
             if (code != 200) throw failure(code, answer(http, code));
@@ -144,7 +101,7 @@ final class Server {
         }
     }
 
-    private static HttpURLConnection open(String path, String key) throws IOException {
+    public static HttpURLConnection open(String path, String key) throws IOException {
         if (key == null || key.isEmpty()) throw new Failure("Enter the device key first.", false);
         HttpURLConnection http = (HttpURLConnection) new URL(BASE + path).openConnection();
         if (!(http instanceof HttpsURLConnection)) throw new Failure("Refusing a connection without HTTPS.", false);
@@ -157,7 +114,7 @@ final class Server {
         return http;
     }
 
-    private static String answer(HttpURLConnection http, int code) throws IOException {
+    public static String answer(HttpURLConnection http, int code) throws IOException {
         InputStream in = code >= 400 ? http.getErrorStream() : http.getInputStream();
         if (in == null) return "";
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -169,7 +126,7 @@ final class Server {
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
-    private static JSONObject json(String answer) throws Failure {
+    public static JSONObject json(String answer) throws Failure {
         try {
             return new JSONObject(answer);
         } catch (JSONException e) {
@@ -177,7 +134,7 @@ final class Server {
         }
     }
 
-    private static Failure failure(int code, String answer) {
+    public static Failure failure(int code, String answer) {
         String detail;
         try {
             detail = new JSONObject(answer).optString("error");
@@ -185,14 +142,14 @@ final class Server {
             detail = "";
         }
         switch (code) {
-            case 401: return new Failure("The server doesn't accept this device key. Check it in step 13.", false);
+            case 401: return new KeyRefused();
             case 400: return new Failure("The server refused the report" + (detail.isEmpty() ? "" : ": " + detail) + ".", false, true);
             case 413: return new Failure("The report is larger than the server accepts. Save it to USB instead.", false, true);
             case 429: return new Failure("The server is limiting requests (" + detail + "). Try again later.", false);
             case 503: return new Failure("The server is busy. Try again in a minute.", true);
             case 507: return new Failure("The server's report storage is full. Save to USB instead.", false);
             default:
-                if (code >= 300 && code < 400) return new Failure("The server answered with a redirect, which Car Probe doesn't follow.", false);
+                if (code >= 300 && code < 400) return new Failure("The server answered with a redirect, which this app doesn't follow.", false);
                 return new Failure("The server answered " + code + (detail.isEmpty() ? "" : ": " + detail) + ".", code >= 500);
         }
     }

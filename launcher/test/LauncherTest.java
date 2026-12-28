@@ -313,7 +313,7 @@ public class LauncherTest {
         for (int id : ids) assertEquals(a.getResources().getResourceEntryName(id), View.GONE, a.findViewById(id).getVisibility());
     }
 
-    private static void screenshot(Activity a, String name) throws Exception {
+    static void screenshot(Activity a, String name) throws Exception {
         String folder = System.getenv("SCREENSHOTS");
         if (folder == null) return;
         View screen = a.getWindow().getDecorView();

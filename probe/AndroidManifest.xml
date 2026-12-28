@@ -4,7 +4,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="net.lipkau.binnacle.probe"
     android:versionCode="5"
-    android:versionName="2.1">
+    android:versionName="2.2">
 
     <!-- Only for the probe server: uploading reports, checking the device key and fetching updates, all started by the user. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -79,5 +79,11 @@
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
+
+        <!-- Gives the launcher the device key. It refuses every app that isn't signed with Car Probe's key. -->
+        <provider
+            android:name=".DeviceKeyProvider"
+            android:authorities="net.lipkau.binnacle.probe.devicekey"
+            android:exported="true" />
     </application>
 </manifest>

@@ -63,4 +63,11 @@
         <item name="android:textColor">@color/brass</item>
         <item name="android:textSize">20sp</item>
     </style>
+    <!-- Narrower, because three of them share the space beside the clock. -->
+    <style name="DashboardButton" parent="HeaderButton">
+        <item name="android:minWidth">96dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:singleLine">true</item>
+    </style>
 </resources>

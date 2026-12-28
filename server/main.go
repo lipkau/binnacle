@@ -1,4 +1,4 @@
-// Command server collects Car Probe reports and serves Car Probe updates for one head unit.
+// Command server collects Car Probe reports and serves updates of Car Probe and the launcher for one head unit.
 //
 // It has no way to list, read or delete reports over HTTP, and no way to send anything to the unit
 // except an update that the user installs by hand.
@@ -70,7 +70,7 @@ func main() {
 		defer cancel()
 		_ = httpServer.Shutdown(shutdown)
 	}()
-	log.Info("listening", "addr", cfg.addr, "release", srv.releases.get().describe())
+	log.Info("listening", "addr", cfg.addr, "probe", srv.probe.get().describe(), "launcher", srv.launcher.get().describe())
 	if err := httpServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Error("serve", "error", err)
 		os.Exit(1)

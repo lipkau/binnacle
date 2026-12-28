@@ -28,9 +28,13 @@ fi
 
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 
-# robolectric <app folder> <package> <test class>: runs test/<test class>.java against the last compile.sh output.
+# robolectric <app folder> <package> <test class>...: runs each test/<test class>.java against the last compile.sh
+# output, all in one JVM.
 robolectric() {
-    local app=$1 package=$2 test=$3
+    local app=$1 package=$2 test
+    shift 2
+    local sources=() tests=()
+    for test; do sources+=("$app/test/$test.java"); tests+=("$package.$test"); done
     mkdir -p "$W/classes/com/android/tools"
     cat > "$W/classes/com/android/tools/test_config.properties" <<CFG
 android_merged_manifest=$app/AndroidManifest.xml
@@ -38,13 +42,13 @@ android_resource_apk=$app/build/aligned.apk
 android_custom_package=$package
 CFG
     CP="$app/build/classes:$(ls "$R"/deps/*.jar | tr '\n' ':')$JAR"
-    javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -cp "$CP" -d "$W/classes" "$app/test/$test.java" 2>&1 | grep -v '^Note' || true
+    javac -encoding UTF-8 -nowarn -Xlint:-options -source 8 -target 8 -cp "$CP" -d "$W/classes" "${sources[@]}" 2>&1 | grep -v '^Note' || true
     # Robolectric downloads its Android jar into ~/.m2. A home inside the tools folder keeps that download (and the CI
     # cache) between runs; a fresh home each time fetched it again and ran into Maven Central's rate limit.
     mkdir -p "$R/home"
     # TEST_JAR comes last and only here, so the tests still compile against, and first look in, the platform the app uses.
     # Robolectric opens files for the simulated Android through a private field of java.io, which Java 17 blocks by default.
-    java -Xmx1500m --add-opens=java.base/java.io=ALL-UNNAMED -Duser.home="$R/home" -cp "$W/classes:$CP:$TEST_JAR" org.junit.runner.JUnitCore "$package.$test" > "$W/smoke.log" 2>&1 \
+    java -Xmx1500m --add-opens=java.base/java.io=ALL-UNNAMED -Duser.home="$R/home" -cp "$W/classes:$CP:$TEST_JAR" org.junit.runner.JUnitCore "${tests[@]}" > "$W/smoke.log" 2>&1 \
       && { tail -2 "$W/smoke.log"; } \
       || { grep -v -E '^\s+at (org\.junit|java\.base|jdk\.|sun\.|org\.robolectric\.internal)' "$W/smoke.log" | tail -40; exit 1; }
 }

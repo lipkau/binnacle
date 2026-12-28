@@ -23,7 +23,8 @@ const (
 type server struct {
 	cfg      config
 	log      *slog.Logger
-	releases *releases
+	probe    *releases
+	launcher *releases
 	reports  *reportStore
 	failures *failureLimiter
 }
@@ -33,8 +34,10 @@ func newServer(cfg config, log *slog.Logger) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
-	rel := &releases{dir: cfg.releasesDir, log: log, stamp: "unread"}
-	return &server{cfg: cfg, log: log, releases: rel, reports: reports, failures: newFailureLimiter()}, nil
+	watch := func(a app) *releases {
+		return &releases{dir: cfg.releasesDir, app: a, log: log, stamp: "unread"}
+	}
+	return &server{cfg: cfg, log: log, probe: watch(probeApp), launcher: watch(launcherApp), reports: reports, failures: newFailureLimiter()}, nil
 }
 
 func (s *server) routes() http.Handler {
@@ -43,8 +46,10 @@ func (s *server) routes() http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.Handle("GET /v1/update", s.device(s.handleUpdate))
-	mux.Handle("GET /v1/apk/{versionCode}", s.device(s.handleAPK))
+	mux.Handle("GET /v1/update", s.device(s.probe.handleUpdate))
+	mux.Handle("GET /v1/apk/{versionCode}", s.device(s.probe.handleAPK))
+	mux.Handle("GET /v1/launcher/update", s.device(s.launcher.handleUpdate))
+	mux.Handle("GET /v1/launcher/apk/{versionCode}", s.device(s.launcher.handleAPK))
 	mux.Handle("PUT /v1/reports/{sha256}", s.device(s.handleUpload))
 	return s.peers(mux)
 }

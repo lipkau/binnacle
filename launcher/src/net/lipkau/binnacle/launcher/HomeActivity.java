@@ -29,7 +29,10 @@ public final class HomeActivity extends Activity {
     private BinnacleApp app;
     private MediaController playing;
     private final BroadcastReceiver clock = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) { findViewById(R.id.dial).invalidate(); }
+        @Override public void onReceive(Context context, Intent intent) {
+            findViewById(R.id.dial).invalidate();
+            app.updates.checkIfDue();
+        }
     };
 
     @Override
@@ -38,6 +41,8 @@ public final class HomeActivity extends Activity {
         app = BinnacleApp.of(this);
         setContentView(R.layout.home);
         onClick(R.id.finish_setup, () -> startActivity(new Intent(this, SetupActivity.class)));
+        onClick(R.id.wifi, () -> Screens.wifi(this));
+        onClick(R.id.update, () -> app.updates.offer(this));
         onClick(R.id.now, this::openPlaying);
         onClick(R.id.previous, () -> { if (playing != null) playing.getTransportControls().skipToPrevious(); });
         onClick(R.id.next, () -> { if (playing != null) playing.getTransportControls().skipToNext(); });
@@ -65,11 +70,14 @@ public final class HomeActivity extends Activity {
         app.connect();
         app.media.onChange = this::showPlaying;
         app.phones.onChange = this::showPhones;
+        app.updates.attach(this, this::showUpdate);
         boolean ready = app.media.allowed() && app.phones.allowed();
         findViewById(R.id.finish_setup).setVisibility(ready ? View.GONE : View.VISIBLE);
         findViewById(R.id.dial).invalidate();
         showPlaying();
         showPhones();
+        showUpdate();
+        app.updates.checkIfDue();
     }
 
     @Override
@@ -77,6 +85,7 @@ public final class HomeActivity extends Activity {
         unregisterReceiver(clock);
         app.media.onChange = () -> { };
         app.phones.onChange = () -> { };
+        app.updates.detach(this);
         super.onStop();
     }
 
@@ -126,6 +135,11 @@ public final class HomeActivity extends Activity {
         }
         show(R.id.phones, !phones.isEmpty());
         show(R.id.phone_label, phones.isEmpty());
+    }
+
+    private void showUpdate() {
+        Updates updates = app.updates;
+        text(R.id.update, updates.installing ? updates.status : updates.offered != null ? getString(R.string.update_available) : null);
     }
 
     private void playPause() {

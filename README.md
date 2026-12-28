@@ -4,7 +4,7 @@ A dashboard for the car: a futuristic, minimalist cockpit on the head unit of a 
 running Android 14. It shows the information Dynavin's home screen does, not its layout or look. (A binnacle is the
 stand in front of a ship's helm that holds the compass.)
 
-- The launcher, the dashboard itself, comes later, once the probe's reports show what the unit allows.
+- [`launcher/`](launcher/README.md): the dashboard itself, in its first version.
 - [`probe/`](probe/README.md): Car Probe, the Android app that finds out what a custom home screen on the unit can
   and can't do.
 - `server/`: the probe server at `https://probe.services.lipkau.net`. It collects the reports the unit uploads and

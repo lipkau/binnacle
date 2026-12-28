@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:orientation="horizontal"
+        android:padding="20dp">
+
+        <net.lipkau.binnacle.launcher.DialView
+            android:id="@+id/dial"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="9" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="11"
+            android:orientation="vertical"
+            android:paddingStart="28dp"
+            android:paddingEnd="0dp">
+
+            <TextView
+                android:id="@+id/finish_setup"
+                style="@style/HeaderButton"
+                android:layout_height="64dp"
+                android:layout_gravity="end"
+                android:text="@string/finish_setup" />
+
+            <LinearLayout
+                android:id="@+id/now"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="?android:attr/selectableItemBackground"
+                android:gravity="center_vertical"
+                android:orientation="vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp">
+
+                <TextView
+                    android:id="@+id/source"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textColor="@color/brass"
+                    android:textSize="20sp" />
+
+                <TextView
+                    android:id="@+id/title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-light"
+                    android:maxLines="2"
+                    android:textColor="@color/chalk"
+                    android:textSize="46sp" />
+
+                <TextView
+                    android:id="@+id/subtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/mist"
+                    android:textSize="22sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="80dp"
+                android:orientation="horizontal">
+
+                <ImageButton android:id="@+id/previous" style="@style/Control" android:contentDescription="@string/previous" android:src="@drawable/ic_previous" />
+                <ImageButton android:id="@+id/play_pause" style="@style/Control" />
+                <ImageButton android:id="@+id/next" style="@style/Control" android:contentDescription="@string/next" android:src="@drawable/ic_next" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/hairline" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="104dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <LinearLayout android:id="@+id/radio" style="@style/Tile">
+            <ImageView style="@style/TileIcon" android:src="@drawable/ic_radio" />
+            <TextView style="@style/TileText" android:text="@string/radio" />
+        </LinearLayout>
+        <View style="@style/Hairline" />
+        <LinearLayout android:id="@+id/link" style="@style/Tile" android:layout_weight="1.3">
+            <ImageView style="@style/TileIcon" android:src="@drawable/ic_link" />
+            <TextView style="@style/TileText" android:text="@string/link" />
+        </LinearLayout>
+        <View style="@style/Hairline" />
+        <LinearLayout android:id="@+id/phone" style="@style/Tile" android:layout_weight="1.7">
+            <ImageView style="@style/TileIcon" android:src="@drawable/ic_phone" />
+            <TextView android:id="@+id/phone_label" style="@style/TileText" android:text="@string/phone" />
+            <LinearLayout
+                android:id="@+id/phones"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical" />
+        </LinearLayout>
+        <View style="@style/Hairline" />
+        <LinearLayout android:id="@+id/apps" style="@style/Tile">
+            <ImageView style="@style/TileIcon" android:src="@drawable/ic_apps" />
+            <TextView style="@style/TileText" android:text="@string/apps" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

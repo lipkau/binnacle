@@ -10,7 +10,7 @@
       "customType": "regex",
       "description": "The Maven that downloads the smoke test's libraries",
       "managerFilePatterns": [
-        "/^probe/test/run-tests\\.sh$/"
+        "/^probe/test/robolectric\\.sh$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\w+_VERSION=(?<currentValue>\\S+)"

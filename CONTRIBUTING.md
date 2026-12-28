@@ -2,26 +2,29 @@
 
 `npm ci && npm run lint` checks the Markdown, as CI does.
 
-## Car Probe
+## The Android apps
 
-The app is plain Java built without Gradle. It needs the JDK and the Android SDK packages that the `Car Probe` job in
-`.github/workflows/ci.yml` installs; `probe/tools.sh` names the build-tools and platform it uses. Point `JAVA_HOME`
-and `ANDROID_HOME` at them, or set `CAR_TOOLS` to a folder holding `jdk/` and `sdk/` (default: `.tools` in the
-repository folder, which git ignores).
+Car Probe and the launcher are plain Java built without Gradle.
+They need the JDK and the Android SDK packages that the `Launcher and Car Probe` job in `.github/workflows/ci.yml` installs; `probe/tools.sh` names the build-tools and platform they use.
+Point `JAVA_HOME` and `ANDROID_HOME` at them, or set `CAR_TOOLS` to a folder holding `jdk/` and `sdk/` (default: `.tools` in the repository folder, which git ignores).
 
 - `probe/compile.sh` compiles the unsigned `probe/build/aligned.apk`. It needs no key.
 - `probe/test/run-tests.sh` runs `test/LogicTest.java` and the Robolectric `test/SmokeTest.java` against the last
   compile.
   The first run downloads Maven, and the Robolectric and JUnit versions that `test/pom.xml` names, into `$CAR_TOOLS/robolectric`.
   Renovate proposes their updates.
-  The smoke test also needs a newer Android platform than the app does; `run-tests.sh` names it.
+  The smoke test also needs a newer Android platform than the app does; `test/robolectric.sh` names it.
 - `probe/build.sh` compiles and signs `probe/dist/car-probe.apk`.
+- `launcher/compile.sh`, `launcher/test/run-tests.sh` and `launcher/build.sh` do the same for the launcher, through Car Probe's scripts and with its key.
+  The signed APK is `launcher/dist/binnacle.apk`; `launcher/README.md` says how to install it.
+  With `SCREENSHOTS=<folder>`, the launcher's tests also save its screens there as PNG files.
 - `probe/release.sh "<notes>"` builds the committed source and offers it to the unit (see
   [Offering a build to the unit](#offering-a-build-to-the-unit)).
 
 ### The signing key
 
-Android installs an update over Car Probe only if it carries the same signing certificate as the installed app. That
+Both apps are signed with one key.
+Android installs an update over one of them only if it carries the same signing certificate as the installed app. That
 certificate's SHA-256 starts with `7fbcacec`, and `build.sh` refuses any key with a different one. It never creates a
 key: with a new one, every later update would fail on the unit until Car Probe is uninstalled, which loses its
 settings and permissions.

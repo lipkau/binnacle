@@ -76,7 +76,7 @@ The first time, Android also has to allow Binnacle to install apps.
 Binnacle closes for the update, so open it again afterwards.
 
 The server asks for the device key.
-Binnacle gets it from Car Probe 2.2 or later, where it was entered in step 13, and keeps a copy.
+Binnacle gets it from Car Probe 2.3 or later, where it was entered in step 13, and keeps a copy.
 Car Probe gives it only to apps signed with its own key.
 When the server refuses the copy, Binnacle takes the key from Car Probe again.
 
@@ -99,7 +99,7 @@ Both wait for Car Probe's reports.
 
 ## Installing
 
-1. Update Car Probe to 2.2 or later in its step 1, so that it can give Binnacle the device key.
+1. Update Car Probe to 2.3 or later in its step 1, so that it can give Binnacle the device key.
 2. Build and sign Binnacle with `launcher/build.sh` (see [CONTRIBUTING.md](../CONTRIBUTING.md#the-android-apps)), and copy `launcher/dist/binnacle.apk` to a USB stick.
 3. While parked, open it in the unit's file manager and install it.
 4. Open Binnacle, tap "Finish setup" and allow notification access and nearby devices.

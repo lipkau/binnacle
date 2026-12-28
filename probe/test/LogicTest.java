@@ -4,6 +4,7 @@ import net.lipkau.binnacle.shared.Checks;
 
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -122,8 +123,127 @@ public final class LogicTest {
         check("levels: overdriven input counts as clipped", loud.peakDb() > -0.01 && !loud.summary().contains("clipped_pct 0.00"));
         check("levels: nothing received", new Levels(16000).summary().equals("no sound received"));
 
+        hardware();
+
         System.out.println(failures == 0 ? "All checks passed (" + strings.size() + " dex strings read)" : failures + " checks failed");
         System.exit(failures == 0 ? 0 : 1);
+    }
+
+    private static void hardware() throws Exception {
+        check("video node", "video".equals(Hardware.kind("video0")) && "video".equals(Hardware.kind("v4l-subdev2")));
+        check("serial nodes", "serial".equals(Hardware.kind("ttyS1")) && "serial".equals(Hardware.kind("ttyMT3")) && "serial".equals(Hardware.kind("ttyHS0")));
+        check("other nodes", "hid".equals(Hardware.kind("hidraw0")) && "i2c".equals(Hardware.kind("i2c-4")) && "spi".equals(Hardware.kind("spidev1.0"))
+                && "can".equals(Hardware.kind("can0")) && "vendor".equals(Hardware.kind("mcu_uart")) && "vendor".equals(Hardware.kind("stpgps")));
+        for (String n : new String[] {"null", "random", "tty", "tty5", "ptmx", "binder", "ashmem"}) check("ignored node " + n, Hardware.kind(n) == null);
+        check("usb video class", "video".equals(Hardware.usbClass(14)) && "hid".equals(Hardware.usbClass(3)));
+        check("gnss bands", "L1/E1/B1C".equals(Hardware.band(1575.42e6)) && "L5/E5a/B2a".equals(Hardware.band(1176.45e6))
+                && "G1".equals(Hardware.band(1602.5625e6)));
+        List<String> services = Hardware.services("Found 3 services:\n0\tcar_service: [android.car.ICar]\n"
+                + "1\tandroid.hardware.automotive.vehicle.IVehicle/default: [android.hardware.automotive.vehicle.IVehicle]\n"
+                + "2\tmedia.camera: [android.hardware.ICameraService]\n", Hardware.VEHICLE_HAL);
+        check("vehicle hal found: " + services, services.equals(java.util.Collections.singletonList("android.hardware.automotive.vehicle.IVehicle/default")));
+
+        Hardware.Sky sky = new Hardware.Sky();
+        check("no gnss status", sky.summary().equals("no satellite status received"));
+        sky.begin();
+        sky.add(1, true, 41.4f, 1575.42e6);
+        sky.add(1, false, 20f, 0);
+        sky.add(6, false, 30f, 1176.45e6);
+        check("gnss sample -> " + sky.summary(), sky.summary().equals(
+                "GPS seen 2 used 1 best_cn0 41 bands L1/E1/B1C; Galileo seen 1 used 0 best_cn0 30 bands L5/E5a/B2a"));
+
+        Hardware.Frames none = new Hardware.Frames(1000);
+        check("no pictures", none.summary(4).equals("no pictures in 4 s"));
+        Hardware.Frames frames = new Hardware.Frames(1000);
+        for (int i = 0; i < 3; i++) frames.add(640, 480, 5_000_000_000L + i * 40_000_000L, 1120 + i * 40);
+        check("pictures counted -> " + frames.summary(4), frames.summary(4).equals("3 pictures of 640x480 in 4 s, 25.0 per second, first after 120 ms"));
+
+        java.nio.file.Path root = Files.createTempDirectory("hardware");
+        try {
+            fakeTree(root);
+            // The scan must never open a device file. These FIFOs would block anything that opens them, so the
+            // check runs on its own thread and fails if that thread doesn't finish.
+            Object[] result = new Object[2];
+            Thread scan = new Thread(() -> {
+                result[0] = Hardware.nodes(root.resolve("dev").toFile());
+                result[1] = Hardware.classes(root.resolve("sys/class").toFile());
+            });
+            scan.setDaemon(true);
+            scan.start();
+            scan.join(10000);
+            check("device files are not opened", !scan.isAlive());
+            if (scan.isAlive()) return;
+            @SuppressWarnings("unchecked") List<Hardware.Node> nodes = (List<Hardware.Node>) result[0];
+            Hardware.Classes classes = (Hardware.Classes) result[1];
+            String dev = root.resolve("dev").toString();
+            List<String> paths = new java.util.ArrayList<>();
+            for (Hardware.Node n : nodes) paths.add(n.path.substring(dev.length()) + " " + n.kind + " " + n.access());
+            check("nodes found: " + paths, paths.equals(java.util.Arrays.asList("/bus/usb/001/002 usb rw", "/hidraw0 hid rw",
+                    "/input/event3 input rw", "/ttyS1 serial rw", "/video0 video rw")));
+            String text = Hardware.describe(nodes, classes);
+            check("decoder name read: " + text, text.contains("video0 driver=tvd name='mtk tvd' index='0'"));
+            check("only serial ttys: " + text, text.contains("ttyS1 driver=mtk-uart") && !text.contains("tty5"));
+            check("hardware address never read: " + text, !text.contains("aa:bb"));
+            check("temperature access only", text.contains("thermal_zone0 type='cpu' temp:r") && !text.contains("41000"));
+            Hardware.Found found = new Hardware.Found();
+            found.nodes = nodes;
+            found.classes = classes;
+            String summary = Hardware.summary(found);
+            check("summary: video inputs without camera -> " + summary, summary.contains("Android lists no camera for them")
+                    && summary.contains("video0 'mtk tvd' rw") && summary.contains("Open to apps outside the camera API"));
+            check("summary: serial warning", summary.contains("serial ports: 1 found. Never open one"));
+            check("summary: CAN interface", summary.contains("CAN network interfaces: can0"));
+            found.cameras.add(new Hardware.Camera("0", "external", "EXTERNAL", true));
+            check("summary: listed camera", Hardware.summary(found).contains("camera API: 0 external EXTERNAL"));
+        } finally {
+            delete(root.toFile());
+        }
+    }
+
+    /** A small /dev and /sys/class. ttyS1 and one video name are FIFOs, so opening them would hang. */
+    private static void fakeTree(java.nio.file.Path root) throws Exception {
+        java.nio.file.Path dev = Files.createDirectories(root.resolve("dev"));
+        fifo(dev.resolve("ttyS1"));
+        Files.createDirectories(dev.resolve("bus/usb/001"));
+        Files.createDirectories(dev.resolve("input"));
+        for (String f : new String[] {"video0", "hidraw0", "null", "random", "bus/usb/001/002", "input/event3", "input/mice"}) {
+            Files.write(dev.resolve(f), new byte[0]);
+        }
+        java.nio.file.Path sys = Files.createDirectories(root.resolve("sys/class"));
+        write(sys.resolve("video4linux/video0/name"), "mtk tvd\n");
+        write(sys.resolve("video4linux/video0/index"), "0\n");
+        Files.createDirectories(sys.resolve("drivers/tvd"));
+        Files.createSymbolicLink(sys.resolve("video4linux/video0/device"), sys.resolve("drivers"));
+        Files.createSymbolicLink(sys.resolve("drivers/driver"), sys.resolve("drivers/tvd"));
+        Files.createDirectories(sys.resolve("video4linux/video1"));
+        fifo(sys.resolve("video4linux/video1/name"));
+        Files.createDirectories(sys.resolve("serial/mtk-uart"));
+        Files.createDirectories(sys.resolve("serial/port"));
+        Files.createSymbolicLink(sys.resolve("serial/port/driver"), sys.resolve("serial/mtk-uart"));
+        Files.createDirectories(sys.resolve("tty/ttyS1"));
+        Files.createSymbolicLink(sys.resolve("tty/ttyS1/device"), sys.resolve("serial/port"));
+        Files.createDirectories(sys.resolve("tty/tty5"));
+        write(sys.resolve("net/can0/type"), "280\n");
+        write(sys.resolve("net/wlan0/type"), "1\n");
+        write(sys.resolve("net/wlan0/address"), "aa:bb:cc:dd:ee:ff\n");
+        write(sys.resolve("thermal/thermal_zone0/type"), "cpu\n");
+        write(sys.resolve("thermal/thermal_zone0/temp"), "41000\n");
+        write(sys.resolve("power_supply/hid-aa:bb:cc:dd:ee:ff-battery/type"), "Battery\n");
+    }
+
+    private static void write(java.nio.file.Path p, String text) throws Exception {
+        Files.createDirectories(p.getParent());
+        Files.write(p, text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static void fifo(java.nio.file.Path p) throws Exception {
+        if (new ProcessBuilder("mkfifo", p.toString()).inheritIO().start().waitFor() != 0) throw new IllegalStateException("mkfifo failed");
+    }
+
+    private static void delete(java.io.File f) {
+        java.io.File[] children = Files.isSymbolicLink(f.toPath()) ? null : f.listFiles();
+        if (children != null) for (java.io.File c : children) delete(c);
+        f.delete();
     }
 
     /** One second of a sine wave, cut off at full scale like a microphone input. */

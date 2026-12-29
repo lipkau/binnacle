@@ -92,6 +92,9 @@ public final class MainActivity extends Activity {
     private TextView liveDrive;
     private TextView liveUpload;
     private TextView liveUpdate;
+    private TextView liveDeviceKey;
+    /** The update that step 1 has an install button for. */
+    private Checks.Update shownOffer;
     private TextView liveMic;
     private TextView liveCamera;
     private String lastKey = "Nothing pressed yet";
@@ -246,6 +249,7 @@ public final class MainActivity extends Activity {
         liveDrive = null;
         liveUpload = null;
         liveUpdate = null;
+        liveDeviceKey = null;
         liveMic = null;
         liveCamera = null;
         content.removeAllViews();
@@ -282,6 +286,11 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshLive() {
+        // The check runs in the background, so its install button appears once the answer is there.
+        if (liveUpdate != null && Updater.offered != shownOffer) {
+            render();
+            return;
+        }
         boolean recording = RecorderService.instance != null;
         recordingLabel.setText(Report.driving() ? "● Drive mode · numbers only" : recording ? "● Recording · " + Report.eventCount() + " events" : "Not recording");
         recordingLabel.setTextColor(recording ? GOOD : DIM);
@@ -298,6 +307,7 @@ public final class MainActivity extends Activity {
         next.setAlpha(next.isEnabled() ? 1f : 0.4f);
         if (liveUpload != null) liveUpload.setText(uploadText());
         if (liveUpdate != null) liveUpdate.setText(Updater.status.isEmpty() ? "Not checked yet" : Updater.status);
+        if (liveDeviceKey != null) liveDeviceKey.setText(keyText());
         if (liveMic != null) liveMic.setText(Audio.testStatus.isEmpty() ? "Not tested yet" : Audio.testStatus);
         if (liveCamera != null) liveCamera.setText(Cameras.testStatus.isEmpty() ? "Not tested yet" : Cameras.testStatus);
         if (liveExport != null) liveExport.setText(exportStatus);
@@ -339,11 +349,17 @@ public final class MainActivity extends Activity {
                 + "Android has shown that message once.");
         add(button("Open Car Probe app info", false, v -> open(appSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS))), dp(64));
 
+        heading("Connect to the server");
+        body("Updates and uploads need Wi-Fi with internet and the device key. You enter the key once.");
+        liveDeviceKey = status();
+        add(button(prefs.contains(Prefs.DEVICE_KEY) ? "Change the device key" : "Enter the device key", false, v -> enterKey()), dp(64));
+
         heading("Updates");
-        body("Needs Wi-Fi with internet and the device key from step 13. Android asks you to confirm before anything is installed.");
+        body("Android asks you to confirm before anything is installed.");
         liveUpdate = status();
         add(button("I'm parked: check for updates", false, v -> whenParked(() -> Updater.check(this))), dp(64));
         Checks.Update offered = Updater.offered;
+        shownOffer = offered;
         if (offered != null) {
             if (!getPackageManager().canRequestPackageInstalls()) {
                 note("First allow Car Probe to install updates, then come back here.");
@@ -699,9 +715,10 @@ public final class MainActivity extends Activity {
 
         heading("Send to the server");
         body("The newest five saved reports also wait here until the probe server confirms it has them. Uploading needs Wi-Fi with "
-                + "internet. Do it while parked: Android Auto uses Wi-Fi too, and joining another network can disturb it.");
+                + "internet. Do it while parked: Android Auto uses Wi-Fi too, and joining another network can disturb it. "
+                + "If you have to leave during an upload, tap Upload again next time: it continues where it stopped.");
         liveUpload = status();
-        add(button(prefs.contains(Prefs.DEVICE_KEY) ? "Change the device key" : "Enter the device key", false, v -> enterKey()), dp(64));
+        if (!prefs.contains(Prefs.DEVICE_KEY)) add(button("Go to step 1 to enter the device key", false, v -> goTo(0)), dp(64));
         add(button("I'm parked: upload now", true, v -> whenParked(this::upload)), dp(68));
     }
 
@@ -728,10 +745,18 @@ public final class MainActivity extends Activity {
         return Uploader.status.isEmpty() ? queue : Uploader.status + "\n" + queue;
     }
 
+    /** The number of characters shows a missing or doubled one without showing the key to everyone in the car. */
+    private String keyText() {
+        String key = prefs.getString(Prefs.DEVICE_KEY, null);
+        String check = Uploader.keyStatus;
+        if (key == null) return check.isEmpty() ? "No device key yet" : check;
+        return "Device key saved, " + key.length() + " characters.\n" + (check.isEmpty() ? "Not checked since Car Probe started." : check);
+    }
+
     private void enterKey() {
         // The running check or upload uses the old key, so its answer would be shown for the new one.
-        if (Uploader.running()) {
-            Toast.makeText(this, "Wait until the upload or key check finishes", Toast.LENGTH_LONG).show();
+        if (Uploader.running() || Updater.busy()) {
+            Toast.makeText(this, "Wait until the upload, update or key check finishes", Toast.LENGTH_LONG).show();
             return;
         }
         android.widget.EditText input = new android.widget.EditText(this);
@@ -746,14 +771,20 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Save", (d, w) -> {
                     String key = input.getText().toString().trim();
                     if (key.isEmpty()) return;
+                    if (key.matches("[0-9a-fA-F]{64}")) {
+                        Uploader.keyStatus = "Not saved: that is the key's SHA-256, which belongs on the server. Enter the key itself.";
+                        render();
+                        return;
+                    }
                     prefs.edit().putString(Prefs.DEVICE_KEY, key).apply();
                     Report.event("UPLOAD", "device key entered");
-                    Uploader.status = "Device key saved, not checked yet.";
+                    Uploader.keyStatus = "";
                     render();
                     whenParked(() -> Uploader.checkKey(this));
                 })
                 .setNeutralButton("Remove the key", (d, w) -> {
                     prefs.edit().remove(Prefs.DEVICE_KEY).apply();
+                    Uploader.keyStatus = "";
                     render();
                 })
                 .setNegativeButton("Cancel", null)
@@ -762,7 +793,7 @@ public final class MainActivity extends Activity {
 
     private void upload() {
         if (!prefs.contains(Prefs.DEVICE_KEY)) {
-            Toast.makeText(this, "Enter the device key first", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Enter the device key in step 1 first", Toast.LENGTH_LONG).show();
             return;
         }
         long bytes = Uploader.waitingBytes(this);

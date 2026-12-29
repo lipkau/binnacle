@@ -76,7 +76,7 @@ The first time, Android also has to allow Binnacle to install apps.
 Binnacle closes for the update, so open it again afterwards.
 
 The server asks for the device key.
-Binnacle gets it from Car Probe 2.3 or later, where it was entered in step 13, and keeps a copy.
+Binnacle gets it from Car Probe 2.3 or later, where it is entered in step 1, and keeps a copy.
 Car Probe gives it only to apps signed with its own key.
 When the server refuses the copy, Binnacle takes the key from Car Probe again.
 

@@ -50,6 +50,7 @@ func (s *server) routes() http.Handler {
 	mux.Handle("GET /v1/apk/{versionCode}", s.device(s.probe.handleAPK))
 	mux.Handle("GET /v1/launcher/update", s.device(s.launcher.handleUpdate))
 	mux.Handle("GET /v1/launcher/apk/{versionCode}", s.device(s.launcher.handleAPK))
+	mux.Handle("GET /v1/reports/{sha256}", s.device(s.handleReceived))
 	mux.Handle("PUT /v1/reports/{sha256}", s.device(s.handleUpload))
 	return s.peers(mux)
 }

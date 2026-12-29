@@ -2,10 +2,11 @@ package net.lipkau.binnacle.probe;
 
 import net.lipkau.binnacle.shared.Server;
 
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 
@@ -22,13 +23,41 @@ final class Reports {
         Server.update(Server.PROBE, key);
     }
 
-    /** Uploads one report and returns once the server confirmed it holds exactly this file. */
-    static void upload(File zip, String sha256, String key, Progress progress) throws IOException {
-        // The server refuses a wrong key without reading the report. While a large one is still being sent, that looks
-        // like a lost connection.
+    /** What the server already has of a report: all of it, or the first part of an interrupted upload. */
+    static final class Held {
+        final long bytes;
+        final boolean complete;
+
+        Held(long bytes, boolean complete) {
+            this.bytes = bytes;
+            this.complete = complete;
+        }
+    }
+
+    /**
+     * Asks how much of the report the server has. This also checks the key: the server refuses a wrong one without
+     * reading the report, which looks like a lost connection while a large one is still being sent.
+     */
+    static Held held(String sha256, String key) throws IOException {
         checkKey(key);
+        HttpURLConnection http = Server.open("/v1/reports/" + sha256, key);
         try {
-            put(zip, sha256, key, progress);
+            int code = http.getResponseCode();
+            String answer = Server.answer(http, code);
+            // A server before 1.2 can't continue an upload and takes only whole reports.
+            if (code == 404 || code == 405) return new Held(0, false);
+            if (code != 200) throw Server.failure(code, answer);
+            JSONObject j = Server.json(answer);
+            return new Held(j.optLong("received"), j.optBoolean("complete"));
+        } finally {
+            http.disconnect();
+        }
+    }
+
+    /** Uploads the report from {@code offset} on and returns once the server confirmed it holds exactly this file. */
+    static void upload(File zip, String sha256, String key, long offset, Progress progress) throws IOException {
+        try {
+            put(zip, sha256, key, offset, progress);
         } catch (Server.Failure f) {
             throw f;
         } catch (IOException e) {
@@ -38,21 +67,25 @@ final class Reports {
         }
     }
 
-    private static void put(File zip, String sha256, String key, Progress progress) throws IOException {
+    private static void put(File zip, String sha256, String key, long offset, Progress progress) throws IOException {
         HttpURLConnection http = Server.open("/v1/reports/" + sha256, key);
         try {
             http.setRequestMethod("PUT");
             http.setDoOutput(true);
-            http.setFixedLengthStreamingMode(zip.length());
+            long total = zip.length();
+            http.setFixedLengthStreamingMode(total - offset);
+            if (offset > 0) http.setRequestProperty("Content-Range", "bytes " + offset + "-" + (total - 1) + "/" + total);
             http.setRequestProperty("Content-Type", "application/zip");
-            long done = 0;
+            long done = offset;
+            progress.bytes(done, total);
             byte[] buffer = new byte[65536];
-            try (InputStream in = new FileInputStream(zip); OutputStream out = http.getOutputStream()) {
+            try (FileInputStream in = new FileInputStream(zip); OutputStream out = http.getOutputStream()) {
+                in.getChannel().position(offset);
                 int n;
                 while ((n = in.read(buffer)) > 0) {
                     out.write(buffer, 0, n);
                     done += n;
-                    progress.bytes(done, zip.length());
+                    progress.bytes(done, total);
                 }
             }
             int code = http.getResponseCode();

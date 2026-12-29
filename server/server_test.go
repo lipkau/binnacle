@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -71,15 +72,16 @@ func TestHealthNeedsNoKey(t *testing.T) {
 }
 
 func TestEveryDeviceEndpointNeedsTheKey(t *testing.T) {
-	s := newTestServer(t, testConfig(t))
 	body, sha := zipReport("x")
 	for _, c := range []struct{ method, path string }{
 		{http.MethodGet, "/v1/update"},
 		{http.MethodGet, "/v1/apk/1"},
 		{http.MethodGet, "/v1/launcher/update"},
 		{http.MethodGet, "/v1/launcher/apk/1"},
+		{http.MethodGet, "/v1/reports/" + sha},
 		{http.MethodPut, "/v1/reports/" + sha},
 	} {
+		s := newTestServer(t, testConfig(t)) // One server would block the client after ten refusals.
 		for _, key := range []string{"", "wrong"} {
 			if w := do(s, c.method, c.path, key, body); w.Code != http.StatusUnauthorized {
 				t.Errorf("%s %s with key %q: got %d", c.method, c.path, key, w.Code)
@@ -94,10 +96,13 @@ func TestNoWayToListOrReadReports(t *testing.T) {
 	if w := upload(s, body, sha); w.Code != http.StatusCreated {
 		t.Fatalf("upload: %d", w.Code)
 	}
-	for _, path := range []string{"/v1/reports", "/v1/reports/", "/v1/reports/" + sha, "/reports/" + sha + ".zip"} {
+	for _, path := range []string{"/v1/reports", "/v1/reports/", "/reports/" + sha + ".zip"} {
 		if w := do(s, http.MethodGet, path, testKey, nil); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
 			t.Errorf("GET %s: got %d", path, w.Code)
 		}
+	}
+	if w := do(s, http.MethodGet, "/v1/reports/"+sha, testKey, nil); strings.Contains(w.Body.String(), "private") {
+		t.Errorf("GET with the checksum returns the report: %s", w.Body)
 	}
 }
 
@@ -211,19 +216,160 @@ func TestBadUploadsLeaveNothing(t *testing.T) {
 	assertFiles(t, filepath.Join(cfg.dataDir, "incoming"), 0)
 }
 
-func TestShortBodyIsRejected(t *testing.T) {
-	cfg := testConfig(t)
-	s := newTestServer(t, cfg)
-	body, sha := zipReport("report")
-	r := httptest.NewRequest(http.MethodPut, "/v1/reports/"+sha, bytes.NewReader(body[:len(body)-2]))
-	r.ContentLength = int64(len(body))
+// send uploads body[from:to] of a report as the rest of it from that offset on. When to is short of the end, the
+// connection broke there.
+func send(s *server, body []byte, sha string, from, to int) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPut, "/v1/reports/"+sha, bytes.NewReader(body[from:to]))
+	r.ContentLength = int64(len(body) - from)
 	r.Header.Set("Authorization", "Bearer "+testKey)
+	if from > 0 {
+		r.Header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, len(body)-1, len(body)))
+	}
 	w := httptest.NewRecorder()
 	s.routes().ServeHTTP(w, r)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("got %d", w.Code)
+	return w
+}
+
+func received(t *testing.T, s *server, sha string) (bytes int, complete bool) {
+	t.Helper()
+	w := do(s, http.MethodGet, "/v1/reports/"+sha, testKey, nil)
+	var answer struct {
+		Received int
+		Complete bool
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &answer); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	return answer.Received, answer.Complete
+}
+
+func TestInterruptedUploadContinues(t *testing.T) {
+	cfg := testConfig(t)
+	s := newTestServer(t, cfg)
+	body, sha := zipReport("a report cut off")
+	if n, complete := received(t, s, sha); n != 0 || complete {
+		t.Fatalf("before the upload: %d %v", n, complete)
+	}
+	if w := send(s, body, sha, 0, 8); w.Code != http.StatusBadRequest {
+		t.Fatalf("cut off: got %d", w.Code)
+	}
+	assertFiles(t, filepath.Join(cfg.dataDir, "reports"), 0)
+
+	s = newTestServer(t, cfg) // The upload can be continued after a restart, too.
+	if n, complete := received(t, s, sha); n != 8 || complete {
+		t.Fatalf("after the interruption: %d %v", n, complete)
+	}
+	if w := send(s, body, sha, 9, len(body)); w.Code != http.StatusConflict {
+		t.Errorf("a gap: got %d", w.Code)
+	}
+	// Less than the server has: more arrived after the unit asked.
+	if w := send(s, body, sha, 6, len(body)); w.Code != http.StatusCreated {
+		t.Fatalf("the rest: %d %s", w.Code, w.Body)
+	}
+	stored, err := os.ReadFile(filepath.Join(cfg.dataDir, "reports", sha+".zip"))
+	if err != nil || !bytes.Equal(stored, body) {
+		t.Fatalf("stored file: %q %v", stored, err)
 	}
 	assertFiles(t, filepath.Join(cfg.dataDir, "incoming"), 0)
+	if n, complete := received(t, s, sha); n != len(body) || !complete {
+		t.Errorf("stored: %d %v", n, complete)
+	}
+}
+
+func TestDamagedPartStartsOver(t *testing.T) {
+	cfg := testConfig(t)
+	s := newTestServer(t, cfg)
+	body, sha := zipReport("a report cut off")
+	send(s, body, sha, 0, 8)
+	if err := os.WriteFile(filepath.Join(cfg.dataDir, "incoming", sha+".part"), []byte("PK\x03\x04oops"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if w := send(s, body, sha, 8, len(body)); w.Code != http.StatusBadRequest {
+		t.Fatalf("got %d", w.Code)
+	}
+	if n, _ := received(t, s, sha); n != 0 {
+		t.Fatalf("kept %d damaged bytes", n)
+	}
+	if w := upload(s, body, sha); w.Code != http.StatusCreated {
+		t.Fatalf("again: %d", w.Code)
+	}
+}
+
+func TestContentRangeMustCoverTheRest(t *testing.T) {
+	s := newTestServer(t, testConfig(t))
+	body, sha := zipReport("report")
+	for _, header := range []string{"bytes 0-5/10", "bytes 2-9/10", "bytes */10", "bytes 0-9/*", "bytes 0-99999999999999999999/99999999999999999999", "x"} {
+		r := httptest.NewRequest(http.MethodPut, "/v1/reports/"+sha, bytes.NewReader(body[:6]))
+		r.Header.Set("Authorization", "Bearer "+testKey)
+		r.Header.Set("Content-Range", header)
+		w := httptest.NewRecorder()
+		s.routes().ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%q: got %d", header, w.Code)
+		}
+	}
+}
+
+// When the car leaves the Wi-Fi, the server doesn't notice that the connection is dead. The next attempt must not wait
+// for it.
+func TestContinuingReplacesAHangingUpload(t *testing.T) {
+	cfg := testConfig(t)
+	s := newTestServer(t, cfg)
+	ts := httptest.NewServer(s.routes())
+	defer ts.Close()
+	body, sha := zipReport("a report cut off")
+
+	pipe, hanging := io.Pipe()
+	defer func() { _ = hanging.Close() }()
+	r, err := http.NewRequest(http.MethodPut, ts.URL+"/v1/reports/"+sha, pipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.ContentLength = int64(len(body))
+	r.Header.Set("Authorization", "Bearer "+testKey)
+	go func() {
+		if resp, err := ts.Client().Do(r); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	if _, err := hanging.Write(body[:8]); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; ; i++ {
+		if n, _ := received(t, s, sha); n == 8 {
+			break
+		}
+		if i == 200 {
+			t.Fatal("the first part never arrived")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	answer := make(chan int, 1)
+	go func() { answer <- send(s, body, sha, 8, len(body)).Code }()
+	select {
+	case code := <-answer:
+		if code != http.StatusCreated {
+			t.Fatalf("got %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waits for the dead connection")
+	}
+}
+
+func TestInterruptedUploadsCountAsStorage(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.maxStorage = 30
+	s := newTestServer(t, cfg)
+	cut, cutSHA := zipReport("twenty bytes long..")
+	send(s, cut, cutSHA, 0, 12)
+	other, otherSHA := zipReport("another twenty bytes")
+	if w := upload(s, other, otherSHA); w.Code != http.StatusInsufficientStorage {
+		t.Errorf("another report: got %d", w.Code)
+	}
+	if w := send(s, cut, cutSHA, 12, len(cut)); w.Code != http.StatusCreated {
+		t.Errorf("the rest of the first: got %d", w.Code)
+	}
 }
 
 func TestDailyLimit(t *testing.T) {
@@ -314,12 +460,12 @@ func TestRetention(t *testing.T) {
 	if err := os.WriteFile(part, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s.reports.clean(uploadDeadline)
+	s.reports.clean()
 	assertFiles(t, filepath.Join(cfg.dataDir, "reports"), 1)
 	assertFiles(t, filepath.Join(cfg.dataDir, "incoming"), 1)
 
 	s.reports.now = func() time.Time { return time.Now().Add(cfg.retention + time.Hour) }
-	s.reports.clean(uploadDeadline)
+	s.reports.clean()
 	assertFiles(t, filepath.Join(cfg.dataDir, "reports"), 0)
 	assertFiles(t, filepath.Join(cfg.dataDir, "incoming"), 0)
 }

@@ -55,7 +55,6 @@ import org.robolectric.shadows.ShadowCameraManager;
 import org.robolectric.shadows.ShadowDialog;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -184,7 +183,7 @@ public class SmokeTest {
             idle();
             for (Button b : buttons(activity.getWindow().getDecorView())) {
                 String label = b.getText().toString();
-                if (label.equals("Next") || label.equals("Back")) continue;
+                if (label.equals("Next") || label.equals("Back") || label.startsWith("Go to step")) continue;
                 b.performClick();
                 idle();
             }
@@ -530,8 +529,8 @@ public class SmokeTest {
     @Test
     public void deviceKeyIsCheckedWhenEntered() throws Exception {
         FakeServer.start("right-key");
-        Uploader.status = "";
-        Prefs.get(app).edit().clear().putInt(Prefs.STEP, 12).putString(Prefs.STEP_NAME, "Save the report").apply();
+        Uploader.keyStatus = "";
+        Prefs.get(app).edit().clear().apply();
         ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
         idle();
         View root = controller.get().getWindow().getDecorView();
@@ -539,6 +538,10 @@ public class SmokeTest {
         assertTrue("typo shown: " + shown(root), shown(root).contains("doesn't accept this device key"));
         enterKey(root, "Change the device key", "right-key");
         assertTrue("right key confirmed: " + shown(root), shown(root).contains("The server accepts the device key."));
+        assertTrue("length shown, not the key: " + shown(root), shown(root).contains("saved, 9 characters") && !shown(root).contains("right-key"));
+        enterKey(root, "Change the device key", Checks.sha256("right-key".getBytes(StandardCharsets.UTF_8)), false);
+        assertTrue("hash refused: " + shown(root), shown(root).contains("Not saved: that is the key's SHA-256"));
+        assertEquals("right-key", Prefs.get(app).getString(Prefs.DEVICE_KEY, null));
         assertEquals(Arrays.asList("GET /v1/update", "GET /v1/update"), FakeServer.requests);
         controller.pause().stop().destroy();
         assertNoCrash();
@@ -583,8 +586,7 @@ public class SmokeTest {
     public void keyCannotChangeWhileItIsChecked() throws Exception {
         FakeServer.start("right-key");
         FakeServer.answer = new CountDownLatch(1);
-        Prefs.get(app).edit().clear().putInt(Prefs.STEP, 12).putString(Prefs.STEP_NAME, "Save the report")
-                .putString(Prefs.DEVICE_KEY, "wrong-key").apply();
+        Prefs.get(app).edit().clear().putString(Prefs.DEVICE_KEY, "wrong-key").apply();
         ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
         idle();
         View root = controller.get().getWindow().getDecorView();
@@ -652,14 +654,67 @@ public class SmokeTest {
                 && Uploader.status.contains("report-1-large.zip stays waiting: The report is larger"));
     }
 
-    /** Types a key in step 13, saves it and confirms that the car is parked. */
+    @Test
+    public void interruptedUploadContinuesWhereItStopped() throws Exception {
+        FakeServer.start("right-key");
+        FakeServer.continues = true;
+        File zip = new File(app.getCacheDir(), "report-0.zip");
+        Files.write(zip.toPath(), "ten bytes.".getBytes(StandardCharsets.UTF_8));
+        String sha256 = Checks.sha256(zip);
+        FakeServer.received.put(sha256, "ten".getBytes(StandardCharsets.UTF_8));
+        // More interruptions than the attempts an upload without progress gets.
+        FakeServer.breakAfter = 1;
+        Uploader.queue(app, zip);
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").apply();
+        long[] retries = Uploader.RETRY_MS.clone();
+        Arrays.fill(Uploader.RETRY_MS, 0);
+        try {
+            Uploader.start(app);
+            waitForBackgroundWork();
+        } finally {
+            System.arraycopy(retries, 0, Uploader.RETRY_MS, 0, retries.length);
+        }
+        assertEquals("confirmed and removed: " + Uploader.status, 0, Uploader.waiting(app).length);
+        assertEquals(Arrays.asList("bytes 3-9/10", "bytes 4-9/10", "bytes 5-9/10", "bytes 6-9/10", "bytes 7-9/10", "bytes 8-9/10",
+                "bytes 9-9/10"), FakeServer.ranges);
+        assertEquals("ten bytes.", new String(FakeServer.received.get(sha256), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void installButtonAppearsWhenTheUpdateIsFound() throws Exception {
+        FakeServer.start("right-key");
+        FakeServer.update = "{\"package\":\"" + app.getPackageName() + "\",\"versionCode\":999,\"versionName\":\"9.9\",\"size\":1}";
+        Prefs.get(app).edit().clear().putString(Prefs.DEVICE_KEY, "right-key").apply();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        View root = controller.get().getWindow().getDecorView();
+        try {
+            find(root, "I'm parked: check for updates").performClick();
+            idle();
+            ((AlertDialog) ShadowDialog.getLatestDialog()).getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            waitForBackgroundWork();
+            idleFor(Duration.ofSeconds(2));
+            find(root, "I'm parked: install version 9.9");
+        } finally {
+            Updater.offered = null;
+            controller.pause().stop().destroy();
+        }
+        assertNoCrash();
+    }
+
+    /** Types a key in step 1, saves it and confirms that the car is parked. */
     private void enterKey(View root, String button, String key) throws Exception {
+        enterKey(root, button, key, true);
+    }
+
+    private void enterKey(View root, String button, String key, boolean saved) throws Exception {
         find(root, button).performClick();
         idle();
         AlertDialog entry = (AlertDialog) ShadowDialog.getLatestDialog();
         editText(entry.getWindow().getDecorView()).setText(key);
         entry.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         idle();
+        if (!saved) return;
         AlertDialog parked = (AlertDialog) ShadowDialog.getLatestDialog();
         assertTrue("asks whether the car is parked", parked != entry);
         parked.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
@@ -693,6 +748,16 @@ public class SmokeTest {
         static final int BREAKS = -1;
         /** The status for a report with this SHA-256. Every other report is accepted. */
         static final Map<String, Integer> refusals = new ConcurrentHashMap<>();
+        /** Whether this server can continue an upload. Servers before 1.2 can't. */
+        static volatile boolean continues;
+        /** What arrived of each report, by its SHA-256. */
+        static final Map<String, byte[]> received = new ConcurrentHashMap<>();
+        /** The connection breaks after this many bytes of a report, unless they finish it. */
+        static volatile int breakAfter;
+        /** The Content-Range of every upload that continues one. */
+        static final List<String> ranges = Collections.synchronizedList(new ArrayList<>());
+        /** The answer to an update check, or null without a release. */
+        static volatile String update;
         /** The server answers once this is open. */
         static volatile CountDownLatch answer;
         private static volatile String acceptedKey;
@@ -703,6 +768,11 @@ public class SmokeTest {
             answer = new CountDownLatch(0);
             requests.clear();
             refusals.clear();
+            continues = false;
+            received.clear();
+            breakAfter = Integer.MAX_VALUE;
+            ranges.clear();
+            update = null;
             // Java allows one factory per JVM.
             if (!installed) URL.setURLStreamHandlerFactory(protocol -> protocol.equals("https") ? new FakeServer() : null);
             installed = true;
@@ -711,7 +781,6 @@ public class SmokeTest {
         @Override
         protected URLConnection openConnection(URL url) {
             return new HttpsURLConnection(url) {
-                private final ByteArrayOutputStream body = new ByteArrayOutputStream();
                 private int code;
 
                 @Override public int getResponseCode() {
@@ -723,12 +792,16 @@ public class SmokeTest {
                     }
                     requests.add(getRequestMethod() + " " + url.getPath());
                     if (!("Bearer " + acceptedKey).equals(getRequestProperty("Authorization"))) code = 401;
-                    else code = getRequestMethod().equals("PUT") ? refusals.getOrDefault(sha256(), 201) : 404;
+                    else if (getRequestMethod().equals("PUT")) code = refusals.getOrDefault(sha256(), 201);
+                    else code = update != null && url.getPath().equals("/v1/update") || asksForReport() ? 200 : 404;
                     return code;
                 }
 
                 @Override public InputStream getInputStream() {
-                    return new ByteArrayInputStream(("{\"sha256\":\"" + Checks.sha256(body.toByteArray()) + "\"}").getBytes(StandardCharsets.UTF_8));
+                    String answer = asksForReport() ? "{\"received\":" + received.getOrDefault(sha256(), new byte[0]).length + "}"
+                            : getRequestMethod().equals("GET") ? update
+                            : "{\"sha256\":\"" + Checks.sha256(received.get(sha256())) + "\"}";
+                    return new ByteArrayInputStream(answer.getBytes(StandardCharsets.UTF_8));
                 }
 
                 @Override public InputStream getErrorStream() {
@@ -737,7 +810,30 @@ public class SmokeTest {
 
                 @Override public OutputStream getOutputStream() throws IOException {
                     if (refusals.getOrDefault(sha256(), 0) == BREAKS) throw new IOException("Broken pipe");
-                    return body;
+                    String range = getRequestProperty("Content-Range");
+                    if (range == null) received.put(sha256(), new byte[0]);
+                    else ranges.add(range);
+                    return new OutputStream() {
+                        private int left = breakAfter;
+
+                        @Override public void write(int b) {
+                            throw new UnsupportedOperationException();
+                        }
+
+                        @Override public void write(byte[] b, int off, int len) throws IOException {
+                            byte[] before = received.get(sha256());
+                            int n = Math.min(len, left);
+                            byte[] now = Arrays.copyOf(before, before.length + n);
+                            System.arraycopy(b, off, now, before.length, n);
+                            received.put(sha256(), now);
+                            left -= n;
+                            if (n < len) throw new IOException("Broken pipe");
+                        }
+                    };
+                }
+
+                private boolean asksForReport() {
+                    return continues && getRequestMethod().equals("GET") && url.getPath().startsWith("/v1/reports/");
                 }
 
                 private String sha256() {
@@ -771,7 +867,7 @@ public class SmokeTest {
             for (Thread t : Thread.getAllStackTraces().keySet()) {
                 String n = t.getName();
                 busy |= n.equals("scan") || n.equals("export") || n.equals("save") || n.equals("snapshot") || n.equals("upload")
-                        || n.equals("cameratest");
+                        || n.equals("cameratest") || n.equals("update");
             }
             if (!busy) return;
         }

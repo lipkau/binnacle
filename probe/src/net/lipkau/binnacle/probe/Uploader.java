@@ -24,6 +24,8 @@ final class Uploader {
     static final long[] RETRY_MS = {10_000, 30_000};
 
     static volatile String status = "";
+    /** The answer to the last key check, for step 1. */
+    static volatile String keyStatus = "";
     private static volatile boolean running;
 
     private Uploader() {}
@@ -96,18 +98,18 @@ final class Uploader {
         if (running) return;
         String key = Prefs.get(context).getString(Prefs.DEVICE_KEY, null);
         running = true;
-        status = "Checking the device key…";
+        keyStatus = "Checking the device key…";
         new Thread(() -> {
             try {
                 Reports.checkKey(key);
-                status = "The server accepts the device key.";
+                keyStatus = "The server accepts the device key.";
             } catch (Server.Failure f) {
-                status = "Device key not confirmed: " + f.getMessage();
+                keyStatus = "Device key not confirmed: " + f.getMessage();
             } catch (IOException | RuntimeException e) {
-                status = "Device key saved but not checked: no connection to the server (" + e.getClass().getSimpleName()
+                keyStatus = "Device key saved but not checked: no connection to the server (" + e.getClass().getSimpleName()
                         + "). It is checked again before an upload.";
             } finally {
-                Report.event("UPLOAD", status);
+                Report.event("UPLOAD", keyStatus);
                 running = false;
             }
         }, "upload").start();
@@ -163,10 +165,20 @@ final class Uploader {
         } catch (IOException e) {
             throw new Server.Failure("Could not read it: " + e.getMessage(), false, true);
         }
+        long before = 0;
         for (int attempt = 0; ; attempt++) {
             try {
-                Reports.upload(zip, sha256, key, (done, total) ->
-                        status = "Uploading report " + number + " of " + count + ": " + done * 100 / Math.max(1, total) + "%");
+                Reports.Held held = Reports.held(sha256, key);
+                // As long as each attempt gets further, a weak connection only makes the upload slow.
+                if (held.bytes > before) attempt = 0;
+                before = held.bytes;
+                if (!held.complete) {
+                    // All of it but not confirmed means the server never checked it, so it gets the report again.
+                    long offset = held.bytes < zip.length() ? held.bytes : 0;
+                    if (offset > 0) Report.event("UPLOAD", zip.getName() + " continues at byte " + offset + " of " + zip.length());
+                    Reports.upload(zip, sha256, key, offset, (done, total) ->
+                            status = "Uploading report " + number + " of " + count + ": " + done * 100 / Math.max(1, total) + "%");
+                }
                 Report.event("UPLOAD", zip.getName() + " received by the server, sha256 " + sha256);
                 zip.delete();
                 return;

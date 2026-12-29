@@ -34,11 +34,12 @@ data can still contain some, so keep reports private. Until the user taps "I'm p
 timeline keeps only a few event types. Outside the drive file, positions and places are removed.
 
 Car Probe uses the internet only when you tap a button for it: uploading reports, checking for updates and checking the device key on `https://probe.services.lipkau.net`.
-The device key is entered once in step 13 and never goes into a report.
+The device key is entered once in step 1, before anything else needs it, and never goes into a report.
 Car Probe gives it to the launcher, and to no app that isn't signed with the same key.
 Car Probe asks the server whether the key is right when you save it, and again before it sends a report.
 The outbox keeps the newest five saved reports, each until the server confirms it has exactly that file.
 If a saved report can't be copied into the outbox, for example because the storage is full, step 13 says so and what to do.
+An upload that was cut off, for example because you left, continues where it stopped when you tap Upload again within a week.
 A report that the server refuses, for example because it is too large, stays there and doesn't hold up the others.
 A newer report also contains the earlier recordings.
 Updates are checked against their checksum, version and signing certificate before Android asks you to install them.

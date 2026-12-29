@@ -8,7 +8,7 @@ Car Probe: diagnostic app for the Dynavin
    the version. Moving from 1.3:
    a. Before installing, open Car Probe 1.3 and upload every waiting report
       ("I'm parked: upload now" in step 13), or check they are on a USB stick.
-   b. Install 2.0 and set it up as below, including "Enter the device key" in step 13.
+   b. Install 2.0 and set it up as below, including "Enter the device key" in step 1.
    c. Upload a report with 2.0. Then open Car Probe 1.3, tap "Open Car Probe app info"
       in its step 1, and Uninstall.
    Step 1 of the app must say "Car Probe version 2.0" or later.
@@ -33,8 +33,9 @@ Car Probe: diagnostic app for the Dynavin
    If the stick does not show up or saving fails, tap "Choose the USB stick again".
    Last resort: a copy is in the unit's Download folder; copy it to the stick with the file manager.
 6. To send the report over the internet instead: connect the Dynavin to Wi-Fi while parked,
-   tap "Enter the device key" once and wait until the server accepts it,
-   then tap "I'm parked: upload now".
+   tap "Enter the device key" in step 1 once and wait until the server accepts it,
+   then tap "I'm parked: upload now" in step 13. If you have to leave before it is done,
+   tap it again next time: the upload continues where it stopped.
    Otherwise bring back the file binnacle-probe-report-....zip.
 7. Updates: in step 1, tap "I'm parked: check for updates". Car Probe checks a new version
    before Android asks you to install it. Do not install updates the Dynavin itself offers.

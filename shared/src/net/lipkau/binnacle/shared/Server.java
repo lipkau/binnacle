@@ -51,7 +51,7 @@ public final class Server {
     /** The server doesn't know this device key. */
     public static final class KeyRefused extends Failure {
         KeyRefused() {
-            super("The server doesn't accept this device key. Check it in step 13 of Car Probe.", false);
+            super("The server doesn't accept this device key. Check it in step 1 of Car Probe.", false);
         }
     }
 
@@ -144,6 +144,7 @@ public final class Server {
         switch (code) {
             case 401: return new KeyRefused();
             case 400: return new Failure("The server refused the report" + (detail.isEmpty() ? "" : ": " + detail) + ".", false, true);
+            case 409: return new Failure("The server has less of the report than expected.", true);
             case 413: return new Failure("The report is larger than the server accepts. Save it to USB instead.", false, true);
             case 429: return new Failure("The server is limiting requests (" + detail + "). Try again later.", false);
             case 503: return new Failure("The server is busy. Try again in a minute.", true);

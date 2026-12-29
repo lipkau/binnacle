@@ -23,12 +23,16 @@ const (
 
 	// Every connection the owner makes adds one, and a car that lost its own leaves it behind.
 	maxCredentials = 10
-	// The unit uses a credential as soon as it has it. One that nobody used got lost on the way.
-	unusedLifetime = time.Hour
+	// A unit that lost its Wi-Fi right after the approval uses its credential only on a later drive. One that stays
+	// unused for longer got lost.
+	unusedLifetime = 30 * 24 * time.Hour
 
 	refreshEvery = time.Hour
 	// After an outage, or while Authentik refuses: how soon to ask again.
 	refreshAgain = 5 * time.Minute
+	// Authentik answers the same for a token it ended and while the provider's Refresh token grant type is off. So the
+	// token is tried for another day, but not more often than usual: Authentik logs each use of an ended one.
+	recoverEnded = 24 * time.Hour
 	// Authentik may have rotated the token although its answer never arrived. It takes the old one for another
 	// 30 seconds by default, so these attempts have to fit in there. Later, the same token would end the connection.
 	refreshAttempts = 3
@@ -36,6 +40,7 @@ const (
 	reasonGroup   = "The Authentik account of this car isn't in the group that may connect cars."
 	reasonEnded   = "Authentik ended this car's connection."
 	reasonRefused = "Authentik doesn't accept the probe server's own sign-in at the moment."
+	reasonChanged = "The group that may connect cars was changed, and Authentik hasn't confirmed this car yet."
 	reasonStale   = "The probe server couldn't ask Authentik about this car for too long."
 )
 
@@ -51,12 +56,14 @@ type credential struct {
 	// Refused says why the credential isn't accepted at the moment. Empty if it is.
 	Refused string `json:"refused,omitempty"`
 
-	// For byPhone: which Authentik client and account it belongs to, and the token to ask about them with. No token
-	// means Authentik has ended it for good.
+	// For byPhone: which Authentik client and account it belongs to, the group the account was last seen in, and the
+	// token to ask about them with. No token means Authentik has ended it for good, a day after Ended.
 	Client  string    `json:"client,omitempty"`
+	Group   string    `json:"group,omitempty"`
 	Subject string    `json:"subject,omitempty"`
 	Refresh string    `json:"refresh,omitempty"`
 	Checked time.Time `json:"checked,omitzero"`
+	Ended   time.Time `json:"ended,omitzero"`
 
 	next time.Time
 }
@@ -94,7 +101,8 @@ func newCredentialStore(cfg config, log *slog.Logger, a *authentik) (*credential
 		}
 	}
 	for _, c := range s.state.Credentials {
-		if c.Refused == "" { // Otherwise ask at once whether it still is.
+		// Otherwise ask at once: whether it is still refused, or whether it is in the new group.
+		if c.Refused == "" && (a == nil || c.Group == a.group) {
 			c.next = c.Checked.Add(refreshEvery)
 		}
 	}
@@ -216,6 +224,9 @@ func (s *credentialStore) check(hash []byte) (known bool, refused string) {
 		if !s.current(c) {
 			return true, reasonEnded
 		}
+		if c.Refused == "" && c.Group != s.authentik.group {
+			return true, reasonChanged
+		}
 		if c.Refused == "" && s.now().Sub(c.Checked) > s.maxOutage {
 			return true, reasonStale
 		}
@@ -228,7 +239,7 @@ func (s *credentialStore) remove(hash []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.find(hash)
-	if c == nil {
+	if c == nil && !s.unsaved { // The file may still have one whose removal couldn't be written.
 		return nil
 	}
 	s.state.Credentials = slices.DeleteFunc(slices.Clone(s.state.Credentials), func(other *credential) bool { return other == c })
@@ -333,9 +344,9 @@ func (s *credentialStore) refresh(c *credential) {
 		case claims.Subject != c.Subject || !s.authentik.allows(claims):
 			c.Refused = reasonGroup
 		default:
-			c.Refused = ""
+			c.Refused, c.Group = "", s.authentik.group
 		}
-		c.Checked = now
+		c.Checked, c.Ended = now, time.Time{}
 	} else {
 		switch oauthCode(err) {
 		case "":
@@ -343,8 +354,13 @@ func (s *credentialStore) refresh(c *credential) {
 			c.next = now.Add(refreshAgain)
 			return
 		case "invalid_grant":
-			c.Refresh = ""
 			c.Refused = reasonEnded
+			if c.Ended.IsZero() {
+				c.Ended = now
+			}
+			if now.Sub(c.Ended) >= recoverEnded {
+				c.Refresh = ""
+			}
 		default:
 			// The provider is gone or its secret was changed. The car's token may still be good after that is fixed.
 			s.log.Error("Authentik refuses the probe server", "error", err)
@@ -352,7 +368,7 @@ func (s *credentialStore) refresh(c *credential) {
 		}
 	}
 	c.next = now.Add(refreshEvery)
-	if c.Refused != "" {
+	if c.Refused != "" && c.Refused != reasonEnded {
 		c.next = now.Add(refreshAgain)
 	}
 	if c.Refused != was {

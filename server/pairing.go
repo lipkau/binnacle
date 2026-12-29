@@ -215,7 +215,7 @@ func (p *pairings) approve(n *pairing, t tokens) (state, message string) {
 		}
 		return stateRefused, reasonGroup
 	}
-	err = p.credentials.issue(credential{Hash: n.hash, Method: byPhone, Client: p.authentik.client(), Subject: c.Subject, Refresh: t.Refresh})
+	err = p.credentials.issue(credential{Hash: n.hash, Method: byPhone, Client: p.authentik.client(), Group: p.authentik.group, Subject: c.Subject, Refresh: t.Refresh})
 	if err != nil {
 		p.log.Error("saving a new credential", "error", err)
 		return stateRefused, "The server couldn't save the connection."

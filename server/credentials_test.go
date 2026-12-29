@@ -19,10 +19,11 @@ type storeTest struct {
 	fake  *fakeAuthentik
 	clock time.Time
 	key   string
+	group string // OIDC_GROUP
 }
 
 func newStoreTest(t *testing.T) *storeTest {
-	s := &storeTest{t: t, cfg: config{dataDir: t.TempDir(), passphrase: "correct horse", maxOutage: 7 * 24 * time.Hour}, fake: newFakeAuthentik(t), clock: time.Now()}
+	s := &storeTest{t: t, cfg: config{dataDir: t.TempDir(), passphrase: "correct horse", maxOutage: 7 * 24 * time.Hour}, fake: newFakeAuthentik(t), group: testGroup, clock: time.Now()}
 	s.restart()
 	d, err := s.authentik.start(t.Context())
 	if err != nil {
@@ -34,7 +35,7 @@ func newStoreTest(t *testing.T) *storeTest {
 		t.Fatal(err)
 	}
 	s.key = "test-credential"
-	if err := s.issue(credential{Hash: hashKey(s.key), Method: byPhone, Client: s.authentik.client(), Subject: "owner", Refresh: tok.Refresh}); err != nil {
+	if err := s.issue(credential{Hash: hashKey(s.key), Method: byPhone, Client: s.authentik.client(), Group: testGroup, Subject: "owner", Refresh: tok.Refresh}); err != nil {
 		t.Fatal(err)
 	}
 	s.accepted("just issued")
@@ -43,7 +44,9 @@ func newStoreTest(t *testing.T) *storeTest {
 
 func (s *storeTest) restart() {
 	s.t.Helper()
-	store, err := newCredentialStore(s.cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), s.fake.client())
+	a := s.fake.client()
+	a.group = s.group
+	store, err := newCredentialStore(s.cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), a)
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -119,9 +122,66 @@ func TestRevokedTokenEndsAccessForGood(t *testing.T) {
 	s.fake.set(func() { s.fake.current, s.fake.previous = "", "" })
 	s.after(refreshEvery)
 	s.refused("after Authentik revoked it", reasonEnded)
-	s.after(24 * time.Hour)
-	if got := s.fake.count("refresh_token"); got != 1 {
+	for range 3 * 24 {
+		s.after(refreshEvery)
+		s.restart()
+	}
+	s.refused("days later", reasonEnded)
+	if got := s.fake.count("refresh_token"); got > 26 {
 		t.Fatalf("asked %d times about a token that is gone", got)
+	}
+}
+
+// Authentik answers this like a revoked token.
+func TestRefreshGrantSwitchedOffAndOn(t *testing.T) {
+	s := newStoreTest(t)
+	s.fake.set(func() { s.fake.noGrant = true })
+	s.after(refreshEvery)
+	s.refused("without the grant type", reasonEnded)
+	s.after(refreshEvery)
+	s.fake.set(func() { s.fake.noGrant = false })
+	s.after(refreshEvery)
+	s.accepted("with the grant type again")
+}
+
+func TestAnotherGroupHasToBeConfirmed(t *testing.T) {
+	s := newStoreTest(t)
+	s.after(refreshEvery)
+	s.fake.set(func() { s.fake.down = true })
+	s.group = "Owners"
+	s.restart()
+	s.after(time.Minute)
+	s.refused("in an outage", reasonChanged)
+	s.fake.set(func() { s.fake.down = false })
+	s.after(refreshAgain)
+	s.refused("not in the new group", reasonGroup)
+	s.fake.set(func() { s.fake.groups = []string{"Owners"} })
+	s.after(refreshAgain)
+	s.accepted("in the new group")
+}
+
+func TestFailedRemovalIsNotReportedAsDone(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root may write anywhere")
+	}
+	s := newStoreTest(t)
+	if err := os.Chmod(s.cfg.dataDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if s.remove(hashKey(s.key)) == nil {
+			t.Fatal("says it is gone, but a restart brings it back")
+		}
+	}
+	if err := os.Chmod(s.cfg.dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.remove(hashKey(s.key)); err != nil {
+		t.Fatal(err)
+	}
+	s.restart()
+	if known, _ := s.check(hashKey(s.key)); known {
+		t.Fatal("back after a restart")
 	}
 }
 

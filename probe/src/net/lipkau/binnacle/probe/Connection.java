@@ -32,6 +32,7 @@ final class Connection {
     }
 
     private static final long MIN_INTERVAL_MS = 50;
+    private static final int PASSPHRASE_ATTEMPTS = 3;
 
     /** What the last attempt or check came to. */
     static volatile String status = "";
@@ -68,7 +69,7 @@ final class Connection {
         onScreen = visible;
     }
 
-    static void cancel() {
+    static synchronized void cancel() {
         cancelled = true;
         Thread running = thread;
         // Only the wait for an approval can be cancelled, not a request that may already have connected the car.
@@ -86,6 +87,7 @@ final class Connection {
             waiting = w;
             status = "Waiting for your approval on the phone…";
             while (true) {
+                if (cancelled) return "Cancelled.";
                 try {
                     Thread.sleep(Math.max(MIN_INTERVAL_MS, offer.intervalMs));
                 } catch (InterruptedException e) {
@@ -106,7 +108,7 @@ final class Connection {
                     status = offline(e) + " Still trying.";
                     continue;
                 }
-                if (state.name.equals(Pairing.State.CONNECTED)) return connected(c, credential, "phone");
+                if (state.name.equals(Pairing.State.CONNECTED)) return connected(c, credential, "phone", true);
                 if (!state.name.equals(Pairing.State.PENDING)) return state.message + " Connect again for a new code.";
                 status = state.message.isEmpty() ? "Waiting for your approval on the phone…" : state.message;
             }
@@ -117,17 +119,33 @@ final class Connection {
     static void byPassphrase(Context context, String passphrase) {
         run(context, "Sending the passphrase…", c -> {
             String credential = Pairing.newCredential();
-            Pairing.passphrase(credential, passphrase);
-            return connected(c, credential, "passphrase");
+            for (int attempt = 1; ; attempt++) {
+                try {
+                    // The same credential each time, so it doesn't matter if only the answer got lost.
+                    Pairing.passphrase(credential, passphrase);
+                    break;
+                } catch (Server.Failure f) {
+                    throw f;
+                } catch (IOException e) {
+                    if (attempt == PASSPHRASE_ATTEMPTS) throw e;
+                }
+            }
+            return connected(c, credential, "passphrase", false);
         });
     }
 
-    private static String connected(Context c, String credential, String how) {
-        SharedPreferences prefs = Prefs.get(c);
-        String old = prefs.getString(Prefs.DEVICE_KEY, null);
-        // Written before anything else can fail: the server accepts it already.
-        prefs.edit().putString(Prefs.DEVICE_KEY, credential).remove(Prefs.CONNECTION_PROBLEM).commit();
-        waiting = null;
+    private static String connected(Context c, String credential, String how, boolean cancellable) {
+        String old = Prefs.get(c).getString(Prefs.DEVICE_KEY, null);
+        if (!adopt(c, credential, cancellable)) {
+            Thread.interrupted(); // The tap on Cancel would stop this request too.
+            try {
+                Pairing.disconnect(credential);
+            } catch (IOException e) {
+                // Nobody has the credential any more, and the server drops an unused one by itself.
+                Report.event("CONNECT", "cancelled connection not ended: " + e.getClass().getSimpleName());
+            }
+            return "Cancelled.";
+        }
         Report.event("CONNECT", "connected by " + how);
         try {
             // Also tells the server that the credential arrived; it forgets one that is never used.
@@ -138,8 +156,20 @@ final class Connection {
         } catch (IOException | RuntimeException e) {
             // Every upload and update asks again.
             Report.event("CONNECT", "not checked: " + e.getClass().getSimpleName());
+            return "The server allowed this car, but the connection broke before the last check. It is checked again before an upload or update.";
         }
         return "The server knows this car now.";
+    }
+
+    /**
+     * Keeps the credential, unless the owner cancelled while the approval was on its way. It is written before anything
+     * else can fail: the server accepts it already.
+     */
+    private static synchronized boolean adopt(Context c, String credential, boolean cancellable) {
+        if (cancellable && cancelled) return false;
+        Prefs.get(c).edit().putString(Prefs.DEVICE_KEY, credential).remove(Prefs.CONNECTION_PROBLEM).commit();
+        waiting = null;
+        return true;
     }
 
     /** Asks the server whether it still accepts this car. */

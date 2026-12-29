@@ -639,6 +639,68 @@ public class SmokeTest {
     }
 
     @Test
+    public void approvalThatArrivesAfterCancelIsDropped() throws Exception {
+        FakeServer.start("old-key");
+        ActivityController<MainActivity> controller = stepOne("old-key");
+        View root = controller.get().getWindow().getDecorView();
+        startPairing(root);
+        FakeServer.answer = new CountDownLatch(1);
+        FakeServer.state = "connected";
+        int asked = FakeServer.requests.size();
+        for (int i = 0; i < 100 && FakeServer.requests.size() <= asked; i++) Thread.sleep(20);
+        find(root, "Cancel").performClick();
+        FakeServer.answer.countDown();
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertEquals("keeps the connection it had", "old-key", Prefs.get(app).getString(Prefs.DEVICE_KEY, null));
+        assertEquals("the new one ends", Collections.singletonList(FakeServer.pairing), FakeServer.disconnected);
+        assertTrue("shown: " + shown(root), shown(root).contains("Cancelled."));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void lostAnswersDoNotLoseTheConnection() throws Exception {
+        FakeServer.start("none");
+        FakeServer.passphrase = "correct horse";
+        FakeServer.passphraseAnswersLost = 2;
+        FakeServer.checksLost = true;
+        ActivityController<MainActivity> controller = stepOne(null);
+        View root = controller.get().getWindow().getDecorView();
+        typePassphrase(root, FakeServer.passphrase);
+        assertTrue("says what is open: " + shown(root), shown(root).contains("the connection broke before the last check"));
+        assertEquals("the one the server accepts", FakeServer.acceptedKey, Prefs.get(app).getString(Prefs.DEVICE_KEY, null));
+
+        FakeServer.checksLost = false;
+        tapParked(root, "Check the connection");
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("shown: " + shown(root), shown(root).contains("The server accepts this car."));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    /** Leaving step 1 stops only the wait for a phone. */
+    @Test
+    public void passphraseConnectsAlsoAfterLeavingTheStep() throws Exception {
+        FakeServer.start("none");
+        FakeServer.passphrase = "correct horse";
+        FakeServer.answer = new CountDownLatch(1);
+        ActivityController<MainActivity> controller = stepOne(null);
+        View root = controller.get().getWindow().getDecorView();
+        tapParked(root, "I'm parked: use the passphrase");
+        AlertDialog entry = (AlertDialog) ShadowDialog.getLatestDialog();
+        editText(entry.getWindow().getDecorView()).setText(FakeServer.passphrase);
+        entry.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        Connection.cancel();
+        FakeServer.answer.countDown();
+        waitForBackgroundWork();
+        assertTrue("connected: " + Connection.status, Connection.ready(app));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
     public void passphraseIsSentAsTypedAndNotKept() throws Exception {
         FakeServer.start("none");
         FakeServer.passphrase = " ä \"quoted\" 日本 ";
@@ -945,6 +1007,10 @@ public class SmokeTest {
         /** Why the server doesn't accept a credential. */
         static volatile String refusal;
         static volatile boolean offline;
+        /** How many accepted passphrases the car gets no answer to. */
+        static volatile int passphraseAnswersLost;
+        /** The car gets no answer when it asks whether it is connected. */
+        static volatile boolean checksLost;
         private static volatile String acceptedKey;
         private static boolean installed;
 
@@ -965,6 +1031,8 @@ public class SmokeTest {
             disconnected.clear();
             refusal = "unauthorized";
             offline = false;
+            passphraseAnswersLost = 0;
+            checksLost = false;
             // Java allows one factory per JVM.
             if (!installed) URL.setURLStreamHandlerFactory(protocol -> protocol.equals("https") ? new FakeServer() : null);
             installed = true;
@@ -980,12 +1048,16 @@ public class SmokeTest {
                 @Override public int getResponseCode() throws IOException {
                     if (code != 0) return code;
                     if (offline) throw new ConnectException("offline");
-                    try {
-                        answer.await();
-                    } catch (InterruptedException e) {
-                        throw new IllegalStateException(e);
-                    }
                     requests.add(getRequestMethod() + " " + url.getPath());
+                    boolean interrupted = false;
+                    while (answer.getCount() > 0) {
+                        try {
+                            answer.await();
+                        } catch (InterruptedException e) {
+                            interrupted = true; // The answer may already be on its way.
+                        }
+                    }
+                    if (interrupted) Thread.currentThread().interrupt();
                     String key = getRequestProperty("Authorization").substring("Bearer ".length());
                     if (url.getPath().equals("/v1/pairing")) {
                         if (getRequestMethod().equals("POST")) pairing = key;
@@ -994,6 +1066,7 @@ public class SmokeTest {
                     } else if (url.getPath().equals("/v1/passphrase")) {
                         if (body.toString("UTF-8").equals(new JSONObject(Collections.singletonMap("passphrase", passphrase)).toString())) {
                             acceptedKey = key;
+                            if (passphraseAnswersLost-- > 0) throw new ConnectException("lost");
                             code = 201;
                         } else {
                             error = "That isn't the passphrase.";
@@ -1002,6 +1075,8 @@ public class SmokeTest {
                     } else if (url.getPath().equals("/v1/credential")) {
                         disconnected.add(key);
                         code = 204;
+                    } else if (checksLost) {
+                        throw new ConnectException("lost");
                     } else if (!key.equals(acceptedKey)) {
                         error = refusal;
                         code = 401;

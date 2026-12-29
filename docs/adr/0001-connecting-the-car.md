@@ -27,6 +27,8 @@ The server had the rule to send the unit nothing but updates, so a flaw in it co
 - **A refusal by Authentik ends access at once; silence doesn't.**
   While Authentik can't be reached, a car stays connected for `OIDC_MAX_OUTAGE_DAYS`.
   If Authentik refuses the server itself, for example after its secret was changed, cars are refused until that is fixed, but nobody has to connect again.
+  A refused token is tried for another day, because Authentik gives the same answer while the provider lacks the **Refresh token** grant type.
+  Not for longer, because Authentik logs every use of an ended token as suspicious.
 - **With the passphrase:** the unit sends it once, together with the credential.
   It is independent of Authentik: whoever knows it can connect a car.
   Changing it ends the connections made with it.

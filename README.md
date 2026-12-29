@@ -84,6 +84,8 @@ If something is missing, Car Probe says that the provider isn't set up completel
 
 The group is the permission.
 The server checks it every hour, also while the car is parked, and refuses the car once its account isn't in the group, is deactivated or its token was revoked.
+A refused car connects again by itself once Authentik confirms it, except when its token was refused for a day: then it needs a new approval.
+After you change `OIDC_GROUP`, a car is refused until Authentik confirms that its account is in the new group.
 Removing only the application's binding stops new connections, but doesn't end the ones that exist.
 While Authentik can't be reached, a car stays connected for `OIDC_MAX_OUTAGE_DAYS`.
 

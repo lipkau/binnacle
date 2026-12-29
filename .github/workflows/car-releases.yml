@@ -1,0 +1,27 @@
+name: Car releases
+
+# Tells the owner when scripts/auto-release.sh, which runs on the coding host, failed or stopped running: GitHub emails
+# them when a run of this workflow fails.
+on:
+  # A failure, as soon as the script reports it.
+  status:
+  # A script that no longer runs reports nothing.
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    name: Check that main is offered to the car
+    if: github.event_name != 'status' || (github.event.context == 'Offered to the car' && github.event.state == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/check-offered.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

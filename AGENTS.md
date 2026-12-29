@@ -8,7 +8,7 @@ A dashboard for one Dynavin D10 Premium head unit (D10-DF56, Android 14) in the 
 
 ## Validate
 
-Run `npm ci && npm run lint`, `probe/compile.sh && probe/test/run-tests.sh`, `launcher/compile.sh && launcher/test/run-tests.sh` and, in `server/`, `gofmt -l . && go vet ./... && go test ./...` before committing; CI runs the same.
+Run `npm ci && npm run lint`, `python3 -m unittest discover -s tests`, `probe/compile.sh && probe/test/run-tests.sh`, `launcher/compile.sh && launcher/test/run-tests.sh` and, in `server/`, `gofmt -l . && go vet ./... && go test ./...` before committing; CI runs the same.
 [CONTRIBUTING.md](CONTRIBUTING.md) covers the tools, the signing key and releases.
 Never run `probe/build.sh` or `launcher/build.sh` without the original key in place.
 
@@ -19,9 +19,13 @@ Never run `probe/build.sh` or `launcher/build.sh` without the original key in pl
 - Sign every app in this repository with the one existing key, until the owner decides otherwise. Never create another.
 - Car Probe's package name is `net.lipkau.binnacle.probe`, and the launcher's is `net.lipkau.binnacle.launcher`.
   Never change one: the unit treats another package name as another app, so it would stop taking updates.
-- `probe/release.sh` and `launcher/release.sh` offer a build to the unit within a minute: the server reads `~/car-probe-releases` on this
-  host directly. Run it when the owner asks for a build, after `compile.sh` and the logic checks pass and the change
-  is committed and pushed. Never run it with uncommitted changes, and never edit the releases folder by hand.
+- A merge to `main` offers the changed apps to the unit without anyone running a script: `scripts/auto-release.sh` runs on the coding host, once CI passed.
+  The pull request's title becomes the notes the owner reads in the car, so write it for them.
+- Run `probe/release.sh` or `launcher/release.sh` yourself only when the owner asks to try a build before it is merged, after `compile.sh` and the logic checks pass and the change is committed and pushed.
+  It offers the build within a minute: the server reads `~/car-probe-releases` on this host directly.
+  Never edit that folder, or `~/.local/share/binnacle-releases`, by hand.
+- The signing key stays on the coding host: never in GitHub, not even as a secret, and never on the server.
+  [ADR 0002](docs/adr/0002-publishing-the-apps.md) says why.
 - Installing the launcher must change nothing on the unit: it becomes a home app only when the owner turns that on.
   With another home app than Dynavin's, the display behind the steering wheel lost the station and the directions.
 - The launcher leaves out a value the unit doesn't send. Never show a guess or a placeholder number.

@@ -1,4 +1,5 @@
 node_modules/
+__pycache__/
 # Where probe/tools.sh looks for the JDK and SDK unless CAR_TOOLS says otherwise.
 .tools/
 .env

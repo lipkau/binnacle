@@ -32,11 +32,12 @@ certificate's SHA-256 starts with `7fbcacec`, and `build.sh` refuses any key wit
 key: with a new one, every later update would fail on the unit until Car Probe is uninstalled, which loses its
 settings and permissions.
 
-The key is never in git. The master copy is in 1Password. `build.sh` reads `probe/signing/probe.keystore`, or the
-file that `CAR_PROBE_KEYSTORE` names. Its password is in 1Password too: `build.sh` takes it from
-`CAR_PROBE_KEYSTORE_PASS`, or from a file named like the keystore plus `.pass` (`probe/signing/probe.keystore.pass`).
-Keep both working copies readable only by you (`chmod 600`). A keystore that `CAR_PROBE_KEYSTORE` names, and its
-`.pass` file, belong outside the checkout: `release.sh` refuses to build with untracked files in it.
+The key is never in git, and never on GitHub or the server either ([ADR 0002](docs/adr/0002-publishing-the-apps.md)).
+The master copy is in 1Password.
+`build.sh` reads `probe/signing/probe.keystore`, or the file that `CAR_PROBE_KEYSTORE` names.
+Its password is in 1Password too: `build.sh` takes it from `CAR_PROBE_KEYSTORE_PASS`, or from a file named like the keystore plus `.pass` (`probe/signing/probe.keystore.pass`).
+Keep both working copies readable only by you (`chmod 600`).
+A keystore that `CAR_PROBE_KEYSTORE` names, and its `.pass` file, belong outside the checkout: `release.sh` refuses to build with untracked files in it.
 
 To change the password, copy the key into a new keystore with the new password. The certificate stays the same, so
 updates still install. This works for PKCS12, where `keytool -keypasswd` doesn't:
@@ -57,9 +58,52 @@ Replace the copy in 1Password with the new keystore, then delete `probe.keystore
 
 ### Offering a build to the unit
 
-The probe server mounts `~/car-probe-releases` on the coding host read-only and re-reads it on each update check, so
-a build reaches the unit without an image or a deployment. This is for working in the car: change, build, install,
-test, within a minute or two.
+The probe server mounts `~/car-probe-releases` on the coding host read-only and re-reads it on each update check, so a build reaches the unit without an image or a deployment.
+
+#### Automatically, from `main`
+
+`scripts/auto-release.sh` runs on the coding host every ten minutes.
+When CI passed for the newest commit on `main`, it runs `release.sh` for each app whose shipped source changed; `scripts/shipped.sh` says which files those are.
+The titles of the merged pull requests become the notes on the unit's screen.
+[ADR 0002](docs/adr/0002-publishing-the-apps.md) explains why it runs there.
+
+- **It has its own checkout**, `~/.local/share/binnacle-releases/checkout`, and resets it on every run.
+  Never work in it.
+- **A failure reaches the owner by email.**
+  The script sets the commit status `Offered to the car` on `main`.
+  The `Car releases` workflow fails when that status is a failure, or when it is missing three hours after a merge, which it checks daily; GitHub then emails the owner.
+  The reason is in `~/.local/share/binnacle-releases/last-run.log`, and in the container's log.
+- **To take a build back**, revert the change on `main`.
+  The unit only installs a higher version code, so the reverted source goes out as a new build.
+
+To set it up on the coding host:
+
+1. Clone the repository for it:
+
+   ```sh
+   git clone https://github.com/lipkau/binnacle ~/.local/share/binnacle-releases/checkout
+   ```
+
+2. Call it from `~/.config/agent-host/sync`, the hook that the [agent-host](https://github.com/lipkau/agent-host#sync-hook) image runs on start and then every `AGENT_SYNC_INTERVAL` seconds, which `docker.config` sets.
+   The hook had a daily job before, which stays daily here:
+
+   ```sh
+   #!/bin/sh
+   synced=$HOME/.cache/agents-synced
+   if [ -z "$(find "$synced" -mmin -1435 2>/dev/null)" ]; then
+     "$HOME/.dotfiles/common/sync-agents.sh" --profile personal && touch "$synced"
+   fi
+   export CAR_TOOLS="$HOME/.local/share/car-tools"
+   export CAR_PROBE_KEYSTORE=<path of the signing key>
+   exec "$HOME/.local/share/binnacle-releases/checkout/scripts/auto-release.sh"
+   ```
+
+To stop it, remove the last line of the hook.
+
+#### By hand, before a merge
+
+This is for trying a change in the car within a minute or two.
+The build stays on offer until `main` changes the app.
 
 1. Commit the change.
    `release.sh` refuses uncommitted changes in the app's folder, `probe/` and `shared/`, so every APK maps to a commit; its version name ends in that commit.
@@ -69,6 +113,9 @@ test, within a minute or two.
 3. On the unit, in Car Probe's step 1: "I'm parked: check for updates", then install.
    In the launcher: "Update" on the dashboard, or "Updates" in Setup to check at once.
    Android asks for confirmation every time.
+
+To try the scripts without offering anything, set `CAR_PROBE_RELEASES` to a temporary folder, and `CAR_RELEASE_HOME` too for `auto-release.sh`, which still sets the commit status.
+`python3 -m unittest discover -s tests` runs them with stand-ins for the Android tools, the key and GitHub.
 
 The server checks every build against its `update.json` and the pinned certificate, and offers nothing if one fails.
 Raise `versionName` in the manifest for a new feature release; the build numbers count on from there.

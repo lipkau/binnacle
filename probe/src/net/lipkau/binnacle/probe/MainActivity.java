@@ -100,6 +100,7 @@ public final class MainActivity extends Activity {
     private boolean shownKey;
     /** The update that step 1 has an install button for. */
     private Checks.Update shownOffer;
+    private Checks.Update shownDownload;
     private TextView liveMic;
     private TextView liveCamera;
     private String lastKey = "Nothing pressed yet";
@@ -153,6 +154,7 @@ public final class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         Connection.onScreen(true);
+        Uploader.ensureScheduled(this);
         RecorderService service = RecorderService.instance;
         if (service != null && service.cancelLaunch()) {
             Toast.makeText(this, "Background test cancelled: you came back before it ran", Toast.LENGTH_LONG).show();
@@ -301,7 +303,8 @@ public final class MainActivity extends Activity {
         // Checking and connecting run in the background, so their buttons change once the answer is there.
         boolean connectionChanged = Connection.waiting != shownWaiting || Connection.ready(this) != shownReady
                 || prefs.contains(Prefs.DEVICE_KEY) != shownKey;
-        if (liveUpdate != null && Updater.offered != shownOffer || (liveConnection != null || liveUpload != null) && connectionChanged) {
+        if (liveUpdate != null && (Updater.offered != shownOffer || Updater.downloaded != shownDownload)
+                || (liveConnection != null || liveUpload != null) && connectionChanged) {
             render();
             return;
         }
@@ -348,8 +351,9 @@ public final class MainActivity extends Activity {
         body("Car Probe only observes. It sends radio commands and opens apps only when you tap a test button. "
                 + "It records app names, connection events, station names and your phones' Bluetooth names. Bluetooth "
                 + "addresses are shortened, and message and notification texts are not recorded. The optional drive test "
-                + "records where, when and how fast you drove. Car Probe uses the internet only when you tap Upload, "
-                + "Check for updates or connect to the server, and works the same without it.");
+                + "records where, when and how fast you drove. Car Probe uses the internet only for the "
+                + "probe server: to upload the reports you saved, which you can turn off in step 13, and when you tap Check for "
+                + "updates or connect to the server. It works the same without it.");
         if (prefs.getLong(Prefs.SEEN_VERSION, 0) > 0 && !Perms.notificationAccess(this)) {
             note("After an update, check that notification access below is still allowed.");
         }
@@ -385,15 +389,20 @@ public final class MainActivity extends Activity {
         heading("Updates");
         body("Android asks you to confirm before anything is installed.");
         liveUpdate = status();
-        add(needsConnection(button("I'm parked: check for updates", false, v -> whenReady(() -> Updater.check(this)))), dp(64));
+        add(needsConnection(button("Check for updates", false, v -> whenReady(() -> Updater.check(this)))), dp(64));
         Checks.Update offered = Updater.offered;
         shownOffer = offered;
+        shownDownload = Updater.downloaded;
         if (offered != null) {
             if (!getPackageManager().canRequestPackageInstalls()) {
                 note("First allow Car Probe to install updates, then come back here.");
                 add(button("Allow installing updates", false, v -> open(appSettings(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))), dp(64));
             }
-            add(needsConnection(button("I'm parked: install version " + offered.versionName, true, v -> whenReady(() -> Updater.install(this)))), dp(68));
+            if (shownDownload == null) {
+                add(needsConnection(button("Download version " + offered.versionName, true, v -> whenReady(() -> Updater.download(this)))), dp(68));
+            } else {
+                add(button("I'm parked: install version " + offered.versionName, true, v -> whenParked(() -> Updater.install(this))), dp(68));
+            }
         }
     }
 
@@ -709,6 +718,7 @@ public final class MainActivity extends Activity {
         Report.event("DRIVE", "user is parked");
         prefs.edit().putBoolean(Prefs.DRIVE_OPEN, false).commit();
         Report.setDriving(false);
+        Uploader.schedule(this);
         render();
     }
 
@@ -742,12 +752,19 @@ public final class MainActivity extends Activity {
         add(button("Stop recording", false, v -> stopRecording()), dp(64));
 
         heading("Send to the server");
-        body("The newest five saved reports also wait here until the probe server confirms it has them. Uploading needs Wi-Fi with "
-                + "internet. Do it while parked: Android Auto uses Wi-Fi too, and joining another network can disturb it. "
-                + "If you have to leave during an upload, tap Upload again next time: it continues where it stopped.");
+        body("The newest five saved reports also wait here until the probe server confirms it has them. Car Probe uses the "
+                + "connection the unit has, such as your phone's hotspot, and never changes the Wi-Fi. You can leave this screen and drive "
+                + "off: an interrupted upload continues where it stopped. During a drive recording nothing is uploaded.");
+        CheckBox automatic = new CheckBox(this);
+        automatic.setText("Upload reports up to " + Uploader.size(Uploader.ASK_ABOVE) + " by itself. Larger ones wait until you tap Upload now.");
+        automatic.setTextColor(TEXT);
+        automatic.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        automatic.setChecked(Uploader.automatic(this));
+        automatic.setOnCheckedChangeListener((v, on) -> { Uploader.setAutomatic(getApplicationContext(), on); refreshLive(); });
+        add(automatic, ViewGroup.LayoutParams.WRAP_CONTENT);
         liveUpload = status();
         if (!shownReady) add(button("Go to step 1 to connect", false, v -> goTo(0)), dp(64));
-        add(needsConnection(button("I'm parked: upload now", true, v -> whenReady(this::upload))), dp(68));
+        add(needsConnection(button("Upload now", true, v -> whenReady(this::upload))), dp(68));
     }
 
     /** Ends recording, but first adds the media sessions to the report, which only the running recorder can see. */
@@ -767,10 +784,7 @@ public final class MainActivity extends Activity {
 
     private String queueText() {
         if (!Connection.ready(this)) return Connection.text(this) + " Reports are kept here until the car is connected.";
-        File[] waiting = Uploader.waiting(this);
-        String queue = waiting.length == 0 ? "No reports waiting."
-                : waiting.length + (waiting.length == 1 ? " report" : " reports") + " waiting (" + Uploader.waitingBytes(this) / 1024 + " KB).";
-        return Uploader.status.isEmpty() ? queue : Uploader.status + "\n" + queue;
+        return Uploader.text(this);
     }
 
     private static String timeLeft(long seconds) {
@@ -826,13 +840,19 @@ public final class MainActivity extends Activity {
         return button;
     }
 
-    /** Runs what needs the server once the car is connected and parked. */
+    /** Runs what needs the server once the car is connected. None of it needs a parked car, but a drive recording comes first. */
     private void whenReady(Runnable action) {
         if (!Connection.ready(this)) {
             Toast.makeText(this, "Connect in step 1 first", Toast.LENGTH_LONG).show();
             return;
         }
-        whenFree(() -> whenParked(action));
+        if (Connection.busy()) {
+            Toast.makeText(this, "Wait until the connection attempt finishes", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (driveOpen()) return;
+        action.run();
+        render();
     }
 
     /** One request to the server at a time: a new connection ends the credential that an upload may be using. */
@@ -858,13 +878,16 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
-    /** Uploads, updates and connecting only start after the user says the car is parked, and never during a drive recording. */
-    private void whenParked(Runnable action) {
+    private boolean driveOpen() {
         RecorderService service = RecorderService.instance;
-        if (Report.driving() || service != null && service.driveMoving()) {
-            Toast.makeText(this, "Finish the drive in step 12 first", Toast.LENGTH_LONG).show();
-            return;
-        }
+        if (!Report.driving() && (service == null || !service.driveMoving())) return false;
+        Toast.makeText(this, "Finish the drive in step 12 first", Toast.LENGTH_LONG).show();
+        return true;
+    }
+
+    /** For what interrupts the app or needs both hands, such as installing and connecting. Never during a drive recording. */
+    private void whenParked(Runnable action) {
+        if (driveOpen()) return;
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Is the car parked?")
                 .setPositiveButton("Yes, parked", (d, w) -> { action.run(); render(); })

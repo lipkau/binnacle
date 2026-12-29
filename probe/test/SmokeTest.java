@@ -10,6 +10,9 @@ import android.Manifest;
 import android.app.AlertDialog;
 import android.app.Application;
 import android.app.NotificationManager;
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
 import android.content.ComponentName;
 import android.content.ContentProvider;
 import android.content.ContentUris;
@@ -29,6 +32,8 @@ import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CameraMetadata;
 import android.location.Location;
 import android.location.LocationManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
@@ -36,6 +41,7 @@ import android.provider.MediaStore;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 
 import com.google.zxing.BinaryBitmap;
@@ -62,6 +68,7 @@ import org.robolectric.shadows.ShadowBinder;
 import org.robolectric.shadows.ShadowCameraCharacteristics;
 import org.robolectric.shadows.ShadowCameraManager;
 import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.shadows.ShadowNetworkCapabilities;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -71,6 +78,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.ConnectException;
 import java.net.URL;
 import java.net.URLConnection;
@@ -565,7 +573,7 @@ public class SmokeTest {
         assertTrue("shown: " + shown(root), shown(root).contains("Connected.\nThe server knows this car now."));
         assertFalse("code gone: " + shown(root), shown(root).contains(FakeServer.CODE));
         assertEquals("the old one ends", Collections.singletonList("old-key"), FakeServer.disconnected);
-        assertTrue(find(root, "I'm parked: check for updates").isEnabled());
+        assertTrue(find(root, "Check for updates").isEnabled());
         String timeline = read("timeline.log");
         assertFalse("no secret in the report", timeline.contains(credential) || timeline.contains(FakeServer.CODE));
         controller.pause().stop().destroy();
@@ -730,15 +738,15 @@ public class SmokeTest {
         FakeServer.refusal = "Authentik ended this car's connection.";
         ActivityController<MainActivity> controller = stepOne(null);
         View root = controller.get().getWindow().getDecorView();
-        assertFalse("not connected", find(root, "I'm parked: check for updates").isEnabled());
+        assertFalse("not connected", find(root, "Check for updates").isEnabled());
         Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "refused-key").apply();
         idleFor(Duration.ofSeconds(2));
-        assertTrue("not asked yet", find(root, "I'm parked: check for updates").isEnabled());
-        tapParked(root, "I'm parked: check for updates");
+        assertTrue("not asked yet", find(root, "Check for updates").isEnabled());
+        find(root, "Check for updates").performClick();
         waitForBackgroundWork();
         idleFor(Duration.ofSeconds(2));
         assertTrue("why: " + shown(root), shown(root).contains("Not connected. Authentik ended this car's connection. Connect again in step 1"));
-        assertFalse("refused", find(root, "I'm parked: check for updates").isEnabled());
+        assertFalse("refused", find(root, "Check for updates").isEnabled());
         controller.pause().stop().destroy();
 
         // Also after a restart, and in the last step.
@@ -747,7 +755,7 @@ public class SmokeTest {
         controller = Robolectric.buildActivity(MainActivity.class).setup();
         idle();
         root = controller.get().getWindow().getDecorView();
-        assertFalse("no upload", find(root, "I'm parked: upload now").isEnabled());
+        assertFalse("no upload", find(root, "Upload now").isEnabled());
         find(root, "Go to step 1 to connect").performClick();
 
         Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").apply();
@@ -755,7 +763,7 @@ public class SmokeTest {
         waitForBackgroundWork();
         idleFor(Duration.ofSeconds(2));
         assertTrue("accepted again: " + shown(root), shown(root).contains("Connected.\nThe server accepts this car."));
-        assertTrue(find(root, "I'm parked: check for updates").isEnabled());
+        assertTrue(find(root, "Check for updates").isEnabled());
         controller.pause().stop().destroy();
         assertNoCrash();
     }
@@ -873,7 +881,7 @@ public class SmokeTest {
         assertTrue("reason shown: " + Uploader.status, Uploader.status.contains("The server doesn't know this car. Connect again"));
         assertEquals("still waiting", 1, Uploader.waiting(app).length);
 
-        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").apply();
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").remove(Prefs.CONNECTION_PROBLEM).apply();
         Uploader.start(app);
         waitForBackgroundWork();
         assertTrue("uploaded: " + FakeServer.requests, FakeServer.requests.contains("PUT /v1/reports/" + Checks.sha256(zip)));
@@ -907,7 +915,7 @@ public class SmokeTest {
         assertEquals("refused ones stay", Arrays.asList("report-0-broken.zip", "report-1-large.zip"), waiting);
         assertTrue("count shown: " + Uploader.status, Uploader.status.startsWith("Uploaded 1 of 3 reports."));
         assertTrue("reasons shown: " + Uploader.status, Uploader.status.contains("report-0-broken.zip stays waiting: The connection broke")
-                && Uploader.status.contains("report-1-large.zip stays waiting: The report is larger"));
+                && Uploader.text(app).contains("report-1-large.zip is stopped: The report is larger"));
     }
 
     @Test
@@ -937,7 +945,298 @@ public class SmokeTest {
     }
 
     @Test
-    public void installButtonAppearsWhenTheUpdateIsFound() throws Exception {
+    public void smallReportGoesOutByItselfOnceThereIsAConnection() throws Exception {
+        queued("report.zip", "small");
+        JobInfo job = pendingJob();
+        for (int needed : new int[] {NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_VALIDATED}) {
+            assertTrue("waits for internet", job.getRequiredNetwork().hasCapability(needed));
+        }
+        assertFalse("a hotspot will do", job.getRequiredNetwork().hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
+        assertTrue("nothing sent before", FakeServer.requests.isEmpty());
+        assertTrue(Uploader.text(app), Uploader.text(app).contains("Waiting for a connection with internet"));
+
+        online(true);
+        UploadJob running = startJob();
+        waitForBackgroundWork();
+        assertEquals("on the server: " + Uploader.status, 0, Uploader.waiting(app).length);
+        assertTrue("job ended", shadowOf(running).getIsJobFinished());
+        assertFalse("for good", shadowOf(running).getIsRescheduleNeeded());
+    }
+
+    @Test
+    public void uploadGoesOnWhenTheConnectionComesBack() throws Exception {
+        String sha256 = Checks.sha256(queued("report.zip", "ten bytes."));
+        online(true);
+        FakeServer.continues = true;
+        FakeServer.breakAfter = 4;
+        FakeServer.staysBroken = true;
+        withoutPauses(() -> {
+            startJob();
+            waitForBackgroundWork();
+        });
+        assertEquals("still waiting", 1, Uploader.waiting(app).length);
+
+        FakeServer.offline = false;
+        FakeServer.staysBroken = false;
+        FakeServer.breakAfter = Integer.MAX_VALUE;
+        startJob();
+        waitForBackgroundWork();
+        assertEquals("on the server: " + Uploader.status, 0, Uploader.waiting(app).length);
+        assertEquals("only the rest was sent", Collections.singletonList("bytes 4-9/10"), FakeServer.ranges);
+        assertEquals("ten bytes.", new String(FakeServer.received.get(sha256), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void lostConnectionIsWaitedForAndABusyServerGetsAPause() throws Exception {
+        queued("report.zip", "small");
+        FakeServer.offline = true;
+        app.getSystemService(JobScheduler.class).cancelAll();
+        withoutPauses(() -> {
+            online(false);
+            UploadJob running = startJob();
+            waitForBackgroundWork();
+            assertFalse("no pause", shadowOf(running).getIsRescheduleNeeded());
+            assertEquals(0, pendingJob().getMinLatencyMillis());
+
+            online(true);
+            running = startJob();
+            waitForBackgroundWork();
+            assertTrue("pause that gets longer", shadowOf(running).getIsRescheduleNeeded());
+        });
+    }
+
+    @Test
+    public void limitedServerIsLeftAloneForAnHour() throws Exception {
+        FakeServer.refusals.put(Checks.sha256(queued("report.zip", "small")), 429);
+        online(true);
+        UploadJob running = startJob();
+        waitForBackgroundWork();
+        assertFalse(shadowOf(running).getIsRescheduleNeeded());
+        assertEquals(60 * 60_000, pendingJob().getMinLatencyMillis());
+        Uploader.ensureScheduled(app);
+        assertEquals("opening the app doesn't shorten it", 60 * 60_000, pendingJob().getMinLatencyMillis());
+    }
+
+    @Test
+    public void uploadsWaitForTheEndOfADrive() throws Exception {
+        String put = "PUT /v1/reports/" + Checks.sha256(queued("report.zip", "small"));
+        online(true);
+        FakeServer.answer = new CountDownLatch(1);
+        UploadJob running = startJob();
+        for (int i = 0; i < 100 && FakeServer.requests.isEmpty(); i++) Thread.sleep(20);
+        app.getSystemService(JobScheduler.class).cancelAll();
+        Prefs.get(app).edit().putBoolean(Prefs.DRIVE_OPEN, true).putInt(Prefs.STEP, 11).putString(Prefs.STEP_NAME, "Record a drive").commit();
+        Report.setDriving(true);
+        try {
+            FakeServer.answer.countDown();
+            waitForBackgroundWork();
+            assertFalse("stopped: " + FakeServer.requests, FakeServer.requests.contains(put));
+            assertFalse(shadowOf(running).getIsRescheduleNeeded());
+            assertNull("nothing planned", pendingJob());
+            new BootReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
+            assertNull("not after a restart either", pendingJob());
+            assertTrue(Uploader.text(app), Uploader.text(app).contains("wait until you finish the drive"));
+
+            ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+            idle();
+            find(controller.get().getWindow().getDecorView(), "I'm parked: finish the drive").performClick();
+            assertTrue("planned after the drive", pendingJob() != null);
+            controller.pause().stop().destroy();
+        } finally {
+            Report.setDriving(false);
+        }
+        startJob();
+        waitForBackgroundWork();
+        assertTrue("sent after it", FakeServer.requests.contains(put));
+    }
+
+    @Test
+    public void refusedCredentialIsNotTriedAgain() throws Exception {
+        queued("report.zip", "small");
+        online(true);
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "refused-key").apply();
+        UploadJob running = startJob();
+        app.getSystemService(JobScheduler.class).cancelAll();
+        waitForBackgroundWork();
+        assertFalse(shadowOf(running).getIsRescheduleNeeded());
+        assertNull("nothing planned", pendingJob());
+        new BootReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
+        Uploader.ensureScheduled(app);
+        assertNull("not after a restart either", pendingJob());
+        assertFalse("a job that is left does nothing", newJob().onStartJob(Shadow.newInstanceOf(JobParameters.class)));
+        assertEquals("asked once", Collections.singletonList("GET /v1/update"), FakeServer.requests);
+
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").apply();
+        Connection.check(app);
+        waitForBackgroundWork();
+        assertTrue("planned once the car is connected", pendingJob() != null);
+    }
+
+    @Test
+    public void largeReportWaitsForATapAndIsNotSentTwice() throws Exception {
+        File large = new File(app.getCacheDir(), "large.zip");
+        try (RandomAccessFile f = new RandomAccessFile(large, "rw")) {
+            f.setLength(Uploader.ASK_ABOVE + 1);
+        }
+        connect();
+        Uploader.queue(app, large);
+        assertNull("not by itself", pendingJob());
+        assertTrue(Uploader.text(app), Uploader.text(app).contains("large.zip is large (25 MB). Tap Upload now"));
+
+        online(true);
+        ActivityController<MainActivity> controller = lastStep();
+        View root = controller.get().getWindow().getDecorView();
+        // This server can't continue an upload, so another try would send everything again.
+        FakeServer.breakAfter = 2 * 1024 * 1024;
+        withoutPauses(() -> {
+            tapParked(root, "Upload now"); // Confirms the size here.
+            waitForBackgroundWork();
+        });
+        assertEquals("one body only", 1, FakeServer.bodies);
+        assertTrue(Uploader.text(app), Uploader.text(app).contains("all 25 MB would be sent again. Tap Upload now"));
+        app.getSystemService(JobScheduler.class).cancelAll();
+        Uploader.ensureScheduled(app);
+        assertNull("not by itself", pendingJob());
+
+        // A server that keeps the first part gets only the rest, without another tap.
+        FakeServer.continues = true;
+        FakeServer.received.put(Checks.sha256(large), new byte[(int) Uploader.ASK_ABOVE]);
+        FakeServer.breakAfter = Integer.MAX_VALUE;
+        tapParked(root, "Upload now");
+        waitForBackgroundWork();
+        assertEquals("on the server: " + Uploader.status, 0, Uploader.waiting(app).length);
+        assertEquals("the rest only", 1, FakeServer.ranges.size());
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void automaticUploadsCanBeTurnedOff() throws Exception {
+        queued("report.zip", "small");
+        online(true);
+        ActivityController<MainActivity> controller = lastStep();
+        View root = controller.get().getWindow().getDecorView();
+        FakeServer.answer = new CountDownLatch(1);
+        startJob();
+        for (int i = 0; i < 100 && FakeServer.requests.isEmpty(); i++) Thread.sleep(20);
+        checkBox(root, "Upload reports up to 25 MB by itself").performClick();
+        FakeServer.answer.countDown();
+        waitForBackgroundWork();
+        assertEquals("stopped", 1, Uploader.waiting(app).length);
+        assertNull("nothing planned", pendingJob());
+        assertFalse("a job that is left does nothing", newJob().onStartJob(Shadow.newInstanceOf(JobParameters.class)));
+        assertTrue(Uploader.text(app), Uploader.text(app).contains("report.zip waits until you tap Upload now"));
+
+        find(root, "Upload now").performClick();
+        waitForBackgroundWork();
+        assertEquals("a tap still sends it", 0, Uploader.waiting(app).length);
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void tappedUploadGoesOnAfterLeavingTheScreen() throws Exception {
+        Prefs.get(app).edit().putBoolean(Prefs.AUTO_UPLOAD, false).apply();
+        queued("report.zip", "small");
+        online(true);
+        FakeServer.answer = new CountDownLatch(1);
+        Uploader.start(app);
+        assertTrue("a job keeps the app running", pendingJob() != null);
+        UploadJob running = startJob();
+        online(false);
+        assertTrue("goes on when the connection is back", running.onStopJob(Shadow.newInstanceOf(JobParameters.class)));
+        FakeServer.answer.countDown();
+        waitForBackgroundWork();
+        assertEquals("stopped with the job", 1, Uploader.waiting(app).length);
+
+        online(true);
+        startJob();
+        waitForBackgroundWork();
+        assertEquals("on the server: " + Uploader.status, 0, Uploader.waiting(app).length);
+    }
+
+    @Test
+    public void restartedUnitPlansTheWaitingReports() throws Exception {
+        queued("report.zip", "small");
+        app.getSystemService(JobScheduler.class).cancelAll();
+        new BootReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
+        assertTrue(pendingJob() != null);
+    }
+
+    private interface Block {
+        void run() throws Exception;
+    }
+
+    private static void withoutPauses(Block block) throws Exception {
+        long[] retries = Uploader.RETRY_MS.clone();
+        Arrays.fill(Uploader.RETRY_MS, 0);
+        try {
+            block.run();
+        } finally {
+            System.arraycopy(retries, 0, Uploader.RETRY_MS, 0, retries.length);
+        }
+    }
+
+    private void connect() {
+        FakeServer.start("right-key");
+        Uploader.status = "";
+        online(false);
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").apply();
+    }
+
+    /** Connects the car and puts a report into the outbox. */
+    private File queued(String name, String content) throws Exception {
+        connect();
+        File zip = new File(app.getCacheDir(), name);
+        Files.write(zip.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        Uploader.queue(app, zip);
+        return zip;
+    }
+
+    private void online(boolean on) {
+        ConnectivityManager networks = app.getSystemService(ConnectivityManager.class);
+        NetworkCapabilities n = ShadowNetworkCapabilities.newInstance();
+        if (on) shadowOf(n).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        if (on) shadowOf(n).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        shadowOf(networks).setNetworkCapabilities(networks.getActiveNetwork(), n);
+    }
+
+    private JobInfo pendingJob() {
+        return app.getSystemService(JobScheduler.class).getPendingJob(UploadJob.ID);
+    }
+
+    private static UploadJob newJob() {
+        return Robolectric.buildService(UploadJob.class).create().get();
+    }
+
+    /** What Android does when the job's network is there. */
+    private static UploadJob startJob() {
+        UploadJob job = newJob();
+        assertTrue("has something to do", job.onStartJob(Shadow.newInstanceOf(JobParameters.class)));
+        return job;
+    }
+
+    private ActivityController<MainActivity> lastStep() {
+        Prefs.get(app).edit().putInt(Prefs.STEP, 12).putString(Prefs.STEP_NAME, "Save the report").apply();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        return controller;
+    }
+
+    private static CheckBox checkBox(View v, String start) {
+        if (v instanceof CheckBox && ((CheckBox) v).getText().toString().startsWith(start)) return (CheckBox) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                CheckBox found = checkBox(g.getChildAt(i), start);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    @Test
+    public void onlyInstallingAnUpdateAsksWhetherTheCarIsParked() throws Exception {
         FakeServer.start("right-key");
         FakeServer.update = "{\"package\":\"" + app.getPackageName() + "\",\"versionCode\":999,\"versionName\":\"9.9\",\"size\":1}";
         Prefs.get(app).edit().clear().putString(Prefs.DEVICE_KEY, "right-key").apply();
@@ -945,14 +1244,22 @@ public class SmokeTest {
         idle();
         View root = controller.get().getWindow().getDecorView();
         try {
-            find(root, "I'm parked: check for updates").performClick();
-            idle();
-            ((AlertDialog) ShadowDialog.getLatestDialog()).getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            find(root, "Check for updates").performClick();
             waitForBackgroundWork();
             idleFor(Duration.ofSeconds(2));
-            find(root, "I'm parked: install version 9.9");
+            find(root, "Download version 9.9").performClick();
+            waitForBackgroundWork();
+            assertTrue("downloaded without a question: " + FakeServer.requests, FakeServer.requests.contains("GET /v1/apk/999"));
+            assertNull(ShadowDialog.getLatestDialog());
+
+            Updater.downloaded = Updater.offered;
+            idleFor(Duration.ofSeconds(2));
+            find(root, "I'm parked: install version 9.9").performClick();
+            idle();
+            assertTrue("installing asks first", ShadowDialog.getLatestDialog() instanceof AlertDialog);
         } finally {
             Updater.offered = null;
+            Updater.downloaded = null;
             controller.pause().stop().destroy();
         }
         assertNoCrash();
@@ -989,6 +1296,10 @@ public class SmokeTest {
         static final Map<String, byte[]> received = new ConcurrentHashMap<>();
         /** The connection breaks after this many bytes of a report, unless they finish it. */
         static volatile int breakAfter;
+        /** After that, the server can't be reached any more. */
+        static volatile boolean staysBroken;
+        /** How many uploads began to send their report. */
+        static volatile int bodies;
         /** The Content-Range of every upload that continues one. */
         static final List<String> ranges = Collections.synchronizedList(new ArrayList<>());
         /** The answer to an update check, or null without a release. */
@@ -1022,6 +1333,8 @@ public class SmokeTest {
             continues = false;
             received.clear();
             breakAfter = Integer.MAX_VALUE;
+            staysBroken = false;
+            bodies = 0;
             ranges.clear();
             update = null;
             state = "pending";
@@ -1111,6 +1424,7 @@ public class SmokeTest {
                     String range = getRequestProperty("Content-Range");
                     if (range == null) received.put(sha256(), new byte[0]);
                     else ranges.add(range);
+                    bodies++;
                     return new OutputStream() {
                         private int left = breakAfter;
 
@@ -1125,6 +1439,7 @@ public class SmokeTest {
                             System.arraycopy(b, off, now, before.length, n);
                             received.put(sha256(), now);
                             left -= n;
+                            if (n < len && staysBroken) offline = true;
                             if (n < len) throw new IOException("Broken pipe");
                         }
                     };
@@ -1165,7 +1480,7 @@ public class SmokeTest {
             for (Thread t : Thread.getAllStackTraces().keySet()) {
                 String n = t.getName();
                 busy |= n.equals("scan") || n.equals("export") || n.equals("save") || n.equals("snapshot") || n.equals("upload")
-                        || n.equals("cameratest") || n.equals("update") || n.equals("connect");
+                        || n.equals("cameratest") || n.equals("update") || n.equals("connect") || n.equals("upload-abort");
             }
             if (!busy) return;
         }

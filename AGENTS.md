@@ -31,7 +31,10 @@ Never run `probe/build.sh` or `launcher/build.sh` without the original key in pl
 - The server is reachable from the internet. Keep it unable to list, read or delete reports over HTTP, never unpack
   or open an upload, and never let it send the unit anything but an update the user installs and the answers to the
   unit's own requests. The unit makes its credential itself; the server never sends one.
-- Car Probe uses the internet only when the owner taps a button for it.
+- Car Probe uses the internet only when the owner taps a button for it, with one exception: it uploads saved reports of up to 25 MB by itself, only to the owner's probe server, until the owner turns that off.
+  It never does so during a drive recording or with a credential the server refused.
+  Uploading, checking for an update and downloading it don't ask whether the car is parked; installing it does.
+  [ADR 2](docs/adr/0002-uploads-by-themselves.md) says why.
   The launcher may look for an update by itself on unmetered Wi-Fi, but downloads and installs one only after the owner taps "I'm parked", and Android asks again.
   It must work fully offline, and must never change the Wi-Fi or switch networks: wireless Android Auto and CarPlay use it too.
 - The car's credential, the passphrase and Authentik's tokens must never be in git, in the APK, in a log or in a report.

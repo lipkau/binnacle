@@ -257,6 +257,7 @@ final class Connection {
             status = result;
             Report.event("CONNECT", result);
             busy = false;
+            Uploader.schedule(c);
         }, "connect");
         thread.start();
     }

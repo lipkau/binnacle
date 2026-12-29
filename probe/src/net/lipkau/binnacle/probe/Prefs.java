@@ -30,6 +30,8 @@ final class Prefs {
     static final String DEVICE_KEY = "device_key";
     /** Why the server refused the credential the last time. Absent if it didn't. */
     static final String CONNECTION_PROBLEM = "connection_problem";
+    /** Whether small reports are uploaded without asking. On if absent. */
+    static final String AUTO_UPLOAD = "auto_upload";
     /** The version that last ran, to notice an update and recheck notification access. */
     static final String SEEN_VERSION = "seen_version";
 

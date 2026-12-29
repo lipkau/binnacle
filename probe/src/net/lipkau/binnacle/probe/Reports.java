@@ -13,10 +13,19 @@ import java.net.HttpURLConnection;
 /** Sends reports to the probe server. */
 final class Reports {
     interface Progress {
-        void bytes(long done, long total);
+        /** A {@link Server.Failure} ends the upload. */
+        void bytes(long done, long total) throws IOException;
     }
 
+    private static volatile HttpURLConnection sending;
+
     private Reports() {}
+
+    /** Closes the connection of a running upload, so that it fails now instead of when the network gives up. */
+    static void abort() {
+        HttpURLConnection http = sending;
+        if (http != null) http.disconnect();
+    }
 
     /** Returns if the server accepts the credential. Asking for the update needs it and transfers almost nothing. */
     static void checkKey(String key) throws IOException {
@@ -69,6 +78,7 @@ final class Reports {
 
     private static void put(File zip, String sha256, String key, long offset, Progress progress) throws IOException {
         HttpURLConnection http = Server.open("/v1/reports/" + sha256, key);
+        sending = http;
         try {
             http.setRequestMethod("PUT");
             http.setDoOutput(true);
@@ -95,6 +105,7 @@ final class Reports {
                 throw new Server.Failure("The server confirmed a different file. Try again.", true);
             }
         } finally {
+            sending = null;
             http.disconnect();
         }
     }

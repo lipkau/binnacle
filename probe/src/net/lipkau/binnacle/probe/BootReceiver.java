@@ -5,7 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 
-/** Resumes recording after the unit starts, so the start-up sequence ends up in the timeline. */
+/** Lets waiting reports upload, and resumes recording after the unit starts, so the start-up sequence ends up in the timeline. */
 public final class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -16,6 +16,7 @@ public final class BootReceiver extends BroadcastReceiver {
         if (Math.abs(prefs.getLong(Prefs.LAST_BOOT, 0) - bootedAt) > 60_000) {
             prefs.edit().putLong(Prefs.LAST_BOOT, bootedAt).putInt(Prefs.BOOTS, prefs.getInt(Prefs.BOOTS, 0) + 1).apply();
         }
+        Uploader.schedule(context);
         if (!prefs.getBoolean(Prefs.RECORDING, false)) return;
         try {
             RecorderService.start(context, RecorderService.WHY_BOOT);

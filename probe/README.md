@@ -33,7 +33,11 @@ street names or messages, is left out, and so are values under keys that name co
 data can still contain some, so keep reports private. Until the user taps "I'm parked", even after a restart, the
 timeline keeps only a few event types. Outside the drive file, positions and places are removed.
 
-Car Probe uses the internet only when you tap a button for it: connecting the car, uploading reports and checking for updates on `https://probe.services.lipkau.net`.
+Car Probe uses the internet only for the probe server, `https://probe.services.lipkau.net`.
+It uploads saved reports of up to 25 MB by itself, over any connection with internet, including a phone's hotspot.
+A checkbox in step 13 turns that off.
+Everything else starts with a tap: connecting the car, uploading a larger report, and checking for, downloading and installing updates.
+It uses the connection that the unit has, and never changes the Wi-Fi.
 
 The car is connected once, in step 1, in one of two ways:
 
@@ -51,7 +55,11 @@ A device key that was typed into an earlier version goes on working.
 
 The outbox keeps the newest five saved reports, each until the server confirms it has exactly that file.
 If a saved report can't be copied into the outbox, for example because the storage is full, step 13 says so and what to do.
-An upload that was cut off, for example because you left, continues where it stopped when you tap Upload again within a week.
+Step 13 shows what is being uploaded, what waits and why.
+An upload that was cut off continues by itself where it stopped, as soon as there is a connection again and within a week.
+If the server didn't keep the first part, a report above 25 MB waits for another tap instead of being sent again from the start.
+During a drive recording nothing is uploaded; it goes on after you finish the drive in step 12.
+When the server refuses the car, uploads stop until the car is connected again.
 A report that the server refuses, for example because it is too large, stays there and doesn't hold up the others.
 A newer report also contains the earlier recordings.
 Updates are checked against their checksum, version and signing certificate before Android asks you to install them.

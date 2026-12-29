@@ -66,7 +66,7 @@ test, within a minute or two.
 2. Run `probe/release.sh "<what changed>"`, or `launcher/release.sh "<what changed>"` for the launcher.
    It signs with the original key (via `build.sh`), gives the build the next version code, and writes the APK and `update.json` into the folder, each renamed into place.
    The launcher's files go into `launcher/` inside that folder.
-3. On the unit, in Car Probe's step 1: "I'm parked: check for updates", then install.
+3. On the unit, in Car Probe's step 1: "Check for updates", then download and install.
    In the launcher: "Update" on the dashboard, or "Updates" in Setup to check at once.
    Android asks for confirmation every time.
 

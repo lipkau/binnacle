@@ -92,7 +92,12 @@ public final class MainActivity extends Activity {
     private TextView liveDrive;
     private TextView liveUpload;
     private TextView liveUpdate;
-    private TextView liveDeviceKey;
+    private TextView liveConnection;
+    private TextView liveCode;
+    /** What step 1 and step 13 were drawn for: their buttons depend on it. */
+    private Connection.Waiting shownWaiting;
+    private boolean shownReady;
+    private boolean shownKey;
     /** The update that step 1 has an install button for. */
     private Checks.Update shownOffer;
     private TextView liveMic;
@@ -147,6 +152,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        Connection.onScreen(true);
         RecorderService service = RecorderService.instance;
         if (service != null && service.cancelLaunch()) {
             Toast.makeText(this, "Background test cancelled: you came back before it ran", Toast.LENGTH_LONG).show();
@@ -155,6 +161,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        Connection.onScreen(false);
         RecorderService service = RecorderService.instance;
         String pkg = prefs.getString(Prefs.PHONE_APP, null);
         if (launchArmed && service != null && pkg != null && !isChangingConfigurations()) {
@@ -234,6 +241,7 @@ public final class MainActivity extends Activity {
 
     private void goTo(int target) {
         step = Math.max(0, Math.min(target, STEP_LAST));
+        Connection.cancel(); // The code is on step 1 only.
         prefs.edit().putInt(Prefs.STEP, step).putString(Prefs.STEP_NAME, TITLES[step]).apply();
         Report.event("MARK", "step " + (step + 1) + ": " + TITLES[step]);
         render();
@@ -249,7 +257,11 @@ public final class MainActivity extends Activity {
         liveDrive = null;
         liveUpload = null;
         liveUpdate = null;
-        liveDeviceKey = null;
+        liveConnection = null;
+        liveCode = null;
+        shownWaiting = Connection.waiting;
+        shownReady = Connection.ready(this);
+        shownKey = prefs.contains(Prefs.DEVICE_KEY);
         liveMic = null;
         liveCamera = null;
         content.removeAllViews();
@@ -286,8 +298,10 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshLive() {
-        // The check runs in the background, so its install button appears once the answer is there.
-        if (liveUpdate != null && Updater.offered != shownOffer) {
+        // Checking and connecting run in the background, so their buttons change once the answer is there.
+        boolean connectionChanged = Connection.waiting != shownWaiting || Connection.ready(this) != shownReady
+                || prefs.contains(Prefs.DEVICE_KEY) != shownKey;
+        if (liveUpdate != null && Updater.offered != shownOffer || (liveConnection != null || liveUpload != null) && connectionChanged) {
             render();
             return;
         }
@@ -307,7 +321,8 @@ public final class MainActivity extends Activity {
         next.setAlpha(next.isEnabled() ? 1f : 0.4f);
         if (liveUpload != null) liveUpload.setText(uploadText());
         if (liveUpdate != null) liveUpdate.setText(Updater.status.isEmpty() ? "Not checked yet" : Updater.status);
-        if (liveDeviceKey != null) liveDeviceKey.setText(keyText());
+        if (liveConnection != null) liveConnection.setText(Connection.text(this));
+        if (liveCode != null) liveCode.setText(timeLeft(shownWaiting.secondsLeft()));
         if (liveMic != null) liveMic.setText(Audio.testStatus.isEmpty() ? "Not tested yet" : Audio.testStatus);
         if (liveCamera != null) liveCamera.setText(Cameras.testStatus.isEmpty() ? "Not tested yet" : Cameras.testStatus);
         if (liveExport != null) liveExport.setText(exportStatus);
@@ -333,8 +348,8 @@ public final class MainActivity extends Activity {
         body("Car Probe only observes. It sends radio commands and opens apps only when you tap a test button. "
                 + "It records app names, connection events, station names and your phones' Bluetooth names. Bluetooth "
                 + "addresses are shortened, and message and notification texts are not recorded. The optional drive test "
-                + "records where, when and how fast you drove. Car Probe uses the internet only when you tap Upload or "
-                + "Check for updates or save the device key, and works the same without it.");
+                + "records where, when and how fast you drove. Car Probe uses the internet only when you tap Upload, "
+                + "Check for updates or connect to the server, and works the same without it.");
         if (prefs.getLong(Prefs.SEEN_VERSION, 0) > 0 && !Perms.notificationAccess(this)) {
             note("After an update, check that notification access below is still allowed.");
         }
@@ -350,14 +365,27 @@ public final class MainActivity extends Activity {
         add(button("Open Car Probe app info", false, v -> open(appSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS))), dp(64));
 
         heading("Connect to the server");
-        body("Updates and uploads need Wi-Fi with internet and the device key. You enter the key once.");
-        liveDeviceKey = status();
-        add(button(prefs.contains(Prefs.DEVICE_KEY) ? "Change the device key" : "Enter the device key", false, v -> enterKey()), dp(64));
+        body("Updates and uploads need Wi-Fi with internet, and the server has to know this car. You connect it once.");
+        liveConnection = status();
+        if (shownWaiting != null) {
+            showCode(shownWaiting.offer);
+            add(button("Cancel", false, v -> { Connection.cancel(); render(); }), dp(64));
+        } else {
+            boolean first = !shownReady;
+            add(button("I'm parked: connect with your phone", first, v -> whenFree(() -> whenParked(() -> Connection.byPhone(this)))), dp(64));
+            add(button("I'm parked: use the passphrase", false, v -> whenFree(() -> whenParked(this::enterPassphrase))), dp(64));
+            if (shownKey) {
+                LinearLayout row = row();
+                row.addView(button("Check the connection", false, v -> whenFree(() -> whenParked(() -> Connection.check(this)))), weighted());
+                row.addView(button("Disconnect", false, v -> whenFree(() -> whenParked(() -> Connection.disconnect(this)))), weighted());
+                add(row, dp(64));
+            }
+        }
 
         heading("Updates");
         body("Android asks you to confirm before anything is installed.");
         liveUpdate = status();
-        add(button("I'm parked: check for updates", false, v -> whenParked(() -> Updater.check(this))), dp(64));
+        add(needsConnection(button("I'm parked: check for updates", false, v -> whenReady(() -> Updater.check(this)))), dp(64));
         Checks.Update offered = Updater.offered;
         shownOffer = offered;
         if (offered != null) {
@@ -365,7 +393,7 @@ public final class MainActivity extends Activity {
                 note("First allow Car Probe to install updates, then come back here.");
                 add(button("Allow installing updates", false, v -> open(appSettings(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))), dp(64));
             }
-            add(button("I'm parked: install version " + offered.versionName, true, v -> whenParked(() -> Updater.install(this))), dp(68));
+            add(needsConnection(button("I'm parked: install version " + offered.versionName, true, v -> whenReady(() -> Updater.install(this)))), dp(68));
         }
     }
 
@@ -718,8 +746,8 @@ public final class MainActivity extends Activity {
                 + "internet. Do it while parked: Android Auto uses Wi-Fi too, and joining another network can disturb it. "
                 + "If you have to leave during an upload, tap Upload again next time: it continues where it stopped.");
         liveUpload = status();
-        if (!prefs.contains(Prefs.DEVICE_KEY)) add(button("Go to step 1 to enter the device key", false, v -> goTo(0)), dp(64));
-        add(button("I'm parked: upload now", true, v -> whenParked(this::upload)), dp(68));
+        if (!shownReady) add(button("Go to step 1 to connect", false, v -> goTo(0)), dp(64));
+        add(needsConnection(button("I'm parked: upload now", true, v -> whenReady(this::upload))), dp(68));
     }
 
     /** Ends recording, but first adds the media sessions to the report, which only the running recorder can see. */
@@ -738,64 +766,85 @@ public final class MainActivity extends Activity {
     }
 
     private String queueText() {
-        if (!prefs.contains(Prefs.DEVICE_KEY)) return "No device key yet. Reports are kept here until there is one.";
+        if (!Connection.ready(this)) return Connection.text(this) + " Reports are kept here until the car is connected.";
         File[] waiting = Uploader.waiting(this);
         String queue = waiting.length == 0 ? "No reports waiting."
                 : waiting.length + (waiting.length == 1 ? " report" : " reports") + " waiting (" + Uploader.waitingBytes(this) / 1024 + " KB).";
         return Uploader.status.isEmpty() ? queue : Uploader.status + "\n" + queue;
     }
 
-    /** The number of characters shows a missing or doubled one without showing the key to everyone in the car. */
-    private String keyText() {
-        String key = prefs.getString(Prefs.DEVICE_KEY, null);
-        String check = Uploader.keyStatus;
-        if (key == null) return check.isEmpty() ? "No device key yet" : check;
-        return "Device key saved, " + key.length() + " characters.\n" + (check.isEmpty() ? "Not checked since Car Probe started." : check);
+    private static String timeLeft(long seconds) {
+        return "Valid for another " + seconds / 60 + ":" + String.format(java.util.Locale.ROOT, "%02d", seconds % 60) + " min";
     }
 
-    private void enterKey() {
-        // The running check or upload uses the old key, so its answer would be shown for the new one.
-        if (Uploader.running() || Updater.busy()) {
-            Toast.makeText(this, "Wait until the upload, update or key check finishes", Toast.LENGTH_LONG).show();
-            return;
-        }
+    /** The QR code, and beside it the same as text for a phone that can't scan it. */
+    private void showCode(Pairing.Offer offer) {
+        LinearLayout row = row();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        QrView qr = new QrView(this, offer.link);
+        qr.setContentDescription("QR code for " + offer.page);
+        row.addView(qr, new LinearLayout.LayoutParams(dp(230), dp(230)));
+        LinearLayout beside = new LinearLayout(this);
+        beside.setOrientation(LinearLayout.VERTICAL);
+        beside.setPadding(dp(20), 0, 0, 0);
+        beside.addView(text("Scan this with your phone and approve Car Probe. Or open this page and enter the code:", 19, TEXT));
+        beside.addView(text(offer.page, 19, AMBER));
+        TextView code = text(offer.code, 34, TEXT);
+        code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        beside.addView(code);
+        liveCode = text("", 17, DIM);
+        beside.addView(liveCode);
+        row.addView(beside, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        add(row, ViewGroup.LayoutParams.WRAP_CONTENT);
+        row.post(() -> row.requestRectangleOnScreen(new android.graphics.Rect(0, 0, row.getWidth(), row.getHeight())));
+    }
+
+    private void enterPassphrase() {
         android.widget.EditText input = new android.widget.EditText(this);
         input.setSingleLine(true);
+        // Visible, because a typo on this screen is likelier than someone looking over your shoulder.
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        input.setHint("Device key");
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        input.setHint("Passphrase");
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("Device key for the probe server")
-                .setMessage("Type the key exactly as given. Only Binnacle can read it from Car Probe, and it never goes into a report. "
-                        + "After you save it, Car Probe asks the server whether it is right.")
+                .setTitle("Passphrase of the probe server")
+                .setMessage("Type it exactly as you set it on the server, including spaces. Car Probe sends it once and doesn't keep it.")
                 .setView(input)
-                .setPositiveButton("Save", (d, w) -> {
-                    String key = input.getText().toString().trim();
-                    if (key.isEmpty()) return;
-                    if (key.matches("[0-9a-fA-F]{64}")) {
-                        Uploader.keyStatus = "Not saved: that is the key's SHA-256, which belongs on the server. Enter the key itself.";
-                        render();
-                        return;
-                    }
-                    prefs.edit().putString(Prefs.DEVICE_KEY, key).apply();
-                    Report.event("UPLOAD", "device key entered");
-                    Uploader.keyStatus = "";
-                    render();
-                    whenParked(() -> Uploader.checkKey(this));
-                })
-                .setNeutralButton("Remove the key", (d, w) -> {
-                    prefs.edit().remove(Prefs.DEVICE_KEY).apply();
-                    Uploader.keyStatus = "";
+                .setPositiveButton("Connect", (d, w) -> {
+                    String passphrase = input.getText().toString();
+                    if (passphrase.isEmpty()) return;
+                    Connection.byPassphrase(this, passphrase);
                     render();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void upload() {
-        if (!prefs.contains(Prefs.DEVICE_KEY)) {
-            Toast.makeText(this, "Enter the device key in step 1 first", Toast.LENGTH_LONG).show();
+    private Button needsConnection(Button button) {
+        button.setEnabled(shownReady);
+        button.setAlpha(shownReady ? 1f : 0.4f);
+        return button;
+    }
+
+    /** Runs what needs the server once the car is connected and parked. */
+    private void whenReady(Runnable action) {
+        if (!Connection.ready(this)) {
+            Toast.makeText(this, "Connect in step 1 first", Toast.LENGTH_LONG).show();
             return;
         }
+        whenFree(() -> whenParked(action));
+    }
+
+    /** One request to the server at a time: a new connection ends the credential that an upload may be using. */
+    private void whenFree(Runnable action) {
+        if (Connection.busy() || Uploader.running() || Updater.busy()) {
+            Toast.makeText(this, "Wait until the upload, update or connection attempt finishes", Toast.LENGTH_LONG).show();
+            return;
+        }
+        action.run();
+    }
+
+    private void upload() {
         long bytes = Uploader.waitingBytes(this);
         if (bytes <= Uploader.ASK_ABOVE) {
             Uploader.start(this);
@@ -809,7 +858,7 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
-    /** Uploads, updates and the key check only start after the user says the car is parked, and never during a drive recording. */
+    /** Uploads, updates and connecting only start after the user says the car is parked, and never during a drive recording. */
     private void whenParked(Runnable action) {
         RecorderService service = RecorderService.instance;
         if (Report.driving() || service != null && service.driveMoving()) {

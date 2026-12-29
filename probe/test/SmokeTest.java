@@ -22,6 +22,8 @@ import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.pm.Signature;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CameraMetadata;
@@ -36,9 +38,15 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 
+import com.google.zxing.BinaryBitmap;
+import com.google.zxing.RGBLuminanceSource;
+import com.google.zxing.common.HybridBinarizer;
+import com.google.zxing.qrcode.QRCodeReader;
+
 import net.lipkau.binnacle.shared.Checks;
 import net.lipkau.binnacle.shared.DeviceKey;
 
+import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -48,6 +56,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowBinder;
 import org.robolectric.shadows.ShadowCameraCharacteristics;
@@ -55,11 +64,14 @@ import org.robolectric.shadows.ShadowCameraManager;
 import org.robolectric.shadows.ShadowDialog;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.net.URLStreamHandler;
@@ -84,7 +96,8 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Walks the whole app on a simulated Android 14 and taps every button on every step. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 34, application = ProbeApp.class)
+@Config(sdk = 34, application = ProbeApp.class, qualifiers = "w853dp-h480dp-land-hdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class SmokeTest {
     private Application app;
 
@@ -526,25 +539,270 @@ public class SmokeTest {
         idleFor(Duration.ofSeconds(2));
     }
 
+    /** Reads the code off the screen like a phone would, and approves it. */
     @Test
-    public void deviceKeyIsCheckedWhenEntered() throws Exception {
-        FakeServer.start("right-key");
-        Uploader.keyStatus = "";
-        Prefs.get(app).edit().clear().apply();
-        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
-        idle();
+    public void approvalOnAPhoneConnectsTheCar() throws Exception {
+        FakeServer.start("old-key");
+        ActivityController<MainActivity> controller = stepOne("old-key");
         View root = controller.get().getWindow().getDecorView();
-        enterKey(root, "Enter the device key", "wrong-key");
-        assertTrue("typo shown: " + shown(root), shown(root).contains("doesn't accept this device key"));
-        enterKey(root, "Change the device key", "right-key");
-        assertTrue("right key confirmed: " + shown(root), shown(root).contains("The server accepts the device key."));
-        assertTrue("length shown, not the key: " + shown(root), shown(root).contains("saved, 9 characters") && !shown(root).contains("right-key"));
-        enterKey(root, "Change the device key", Checks.sha256("right-key".getBytes(StandardCharsets.UTF_8)), false);
-        assertTrue("hash refused: " + shown(root), shown(root).contains("Not saved: that is the key's SHA-256"));
-        assertEquals("right-key", Prefs.get(app).getString(Prefs.DEVICE_KEY, null));
-        assertEquals(Arrays.asList("GET /v1/update", "GET /v1/update"), FakeServer.requests);
+        startPairing(root);
+        assertTrue("code for a phone that can't scan: " + shown(root), shown(root).contains(FakeServer.CODE));
+        assertTrue("page to type it on: " + shown(root), shown(root).contains("https://auth.example/device,"));
+        assertTrue("time left: " + shown(root), shown(root).contains("Valid for another "));
+        Bitmap screen = draw(controller.get());
+        int[] pixels = new int[screen.getWidth() * screen.getHeight()];
+        screen.getPixels(pixels, 0, screen.getWidth(), 0, 0, screen.getWidth(), screen.getHeight());
+        BinaryBitmap seen = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(screen.getWidth(), screen.getHeight(), pixels)));
+        assertEquals(FakeServer.LINK, new QRCodeReader().decode(seen).getText());
+        assertEquals("nothing changes before the approval", "old-key", Prefs.get(app).getString(Prefs.DEVICE_KEY, null));
+
+        FakeServer.state = "connected";
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        String credential = Prefs.get(app).getString(Prefs.DEVICE_KEY, "");
+        assertTrue("256 random bits: " + credential, credential.matches("[A-Za-z0-9_-]{43}"));
+        assertEquals("the one this car started with", credential, FakeServer.pairing);
+        assertTrue("shown: " + shown(root), shown(root).contains("Connected.\nThe server knows this car now."));
+        assertFalse("code gone: " + shown(root), shown(root).contains(FakeServer.CODE));
+        assertEquals("the old one ends", Collections.singletonList("old-key"), FakeServer.disconnected);
+        assertTrue(find(root, "I'm parked: check for updates").isEnabled());
+        String timeline = read("timeline.log");
+        assertFalse("no secret in the report", timeline.contains(credential) || timeline.contains(FakeServer.CODE));
         controller.pause().stop().destroy();
         assertNoCrash();
+    }
+
+    @Test
+    public void theCodeIsAskedAboutOnlyWhileItIsOnTheScreen() throws Exception {
+        FakeServer.start("none");
+        ActivityController<MainActivity> controller = stepOne(null);
+        View root = controller.get().getWindow().getDecorView();
+        startPairing(root);
+        controller.pause().stop();
+        Thread.sleep(300);
+        int asked = FakeServer.requests.size();
+        Thread.sleep(500);
+        assertEquals("quiet in the background", asked, FakeServer.requests.size());
+        controller.start().resume();
+        Thread.sleep(500);
+        assertTrue("goes on when back", FakeServer.requests.size() > asked);
+
+        find(root, "Next").performClick();
+        waitForBackgroundWork();
+        asked = FakeServer.requests.size();
+        Thread.sleep(300);
+        assertEquals("over after leaving the step", asked, FakeServer.requests.size());
+        find(root, "Back").performClick();
+        find(root, "I'm parked: connect with your phone");
+
+        startPairing(root);
+        idleFor(Duration.ofSeconds(601));
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("expired: " + shown(root), shown(root).contains("The code expired. Connect again"));
+        assertFalse(Prefs.get(app).contains(Prefs.DEVICE_KEY));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void pairingSaysWhyItDidNotConnect() throws Exception {
+        FakeServer.start("none");
+        ActivityController<MainActivity> controller = stepOne(null);
+        View root = controller.get().getWindow().getDecorView();
+        startPairing(root);
+        FakeServer.message = "The connection was declined on the phone.";
+        FakeServer.state = "refused";
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("reason: " + shown(root), shown(root).contains("Not connected.\nThe connection was declined on the phone. Connect again"));
+
+        FakeServer.offline = true;
+        FakeServer.state = "pending";
+        tapParked(root, "I'm parked: connect with your phone");
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("offline: " + shown(root), shown(root).contains("No connection to the server"));
+        FakeServer.offline = false;
+
+        startPairing(root);
+        FakeServer.offline = true;
+        Thread.sleep(300);
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("goes on: " + shown(root), shown(root).contains("Still trying.") && shown(root).contains(FakeServer.CODE));
+        FakeServer.offline = false;
+        FakeServer.state = "connected";
+        waitForBackgroundWork();
+        assertTrue("connected after an interruption: " + Connection.status, Connection.ready(app));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void approvalThatArrivesAfterCancelIsDropped() throws Exception {
+        FakeServer.start("old-key");
+        ActivityController<MainActivity> controller = stepOne("old-key");
+        View root = controller.get().getWindow().getDecorView();
+        startPairing(root);
+        FakeServer.answer = new CountDownLatch(1);
+        FakeServer.state = "connected";
+        int asked = FakeServer.requests.size();
+        for (int i = 0; i < 100 && FakeServer.requests.size() <= asked; i++) Thread.sleep(20);
+        find(root, "Cancel").performClick();
+        FakeServer.answer.countDown();
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertEquals("keeps the connection it had", "old-key", Prefs.get(app).getString(Prefs.DEVICE_KEY, null));
+        assertEquals("the new one ends", Collections.singletonList(FakeServer.pairing), FakeServer.disconnected);
+        assertTrue("shown: " + shown(root), shown(root).contains("Cancelled."));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void lostAnswersDoNotLoseTheConnection() throws Exception {
+        FakeServer.start("none");
+        FakeServer.passphrase = "correct horse";
+        FakeServer.passphraseAnswersLost = 2;
+        FakeServer.checksLost = true;
+        ActivityController<MainActivity> controller = stepOne(null);
+        View root = controller.get().getWindow().getDecorView();
+        typePassphrase(root, FakeServer.passphrase);
+        assertTrue("says what is open: " + shown(root), shown(root).contains("the connection broke before the last check"));
+        assertEquals("the one the server accepts", FakeServer.acceptedKey, Prefs.get(app).getString(Prefs.DEVICE_KEY, null));
+
+        FakeServer.checksLost = false;
+        tapParked(root, "Check the connection");
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("shown: " + shown(root), shown(root).contains("The server accepts this car."));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    /** Leaving step 1 stops only the wait for a phone. */
+    @Test
+    public void passphraseConnectsAlsoAfterLeavingTheStep() throws Exception {
+        FakeServer.start("none");
+        FakeServer.passphrase = "correct horse";
+        FakeServer.answer = new CountDownLatch(1);
+        ActivityController<MainActivity> controller = stepOne(null);
+        View root = controller.get().getWindow().getDecorView();
+        tapParked(root, "I'm parked: use the passphrase");
+        AlertDialog entry = (AlertDialog) ShadowDialog.getLatestDialog();
+        editText(entry.getWindow().getDecorView()).setText(FakeServer.passphrase);
+        entry.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        Connection.cancel();
+        FakeServer.answer.countDown();
+        waitForBackgroundWork();
+        assertTrue("connected: " + Connection.status, Connection.ready(app));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void passphraseIsSentAsTypedAndNotKept() throws Exception {
+        FakeServer.start("none");
+        FakeServer.passphrase = " ä \"quoted\" 日本 ";
+        ActivityController<MainActivity> controller = stepOne(null);
+        View root = controller.get().getWindow().getDecorView();
+        typePassphrase(root, FakeServer.passphrase.trim());
+        assertTrue("wrong one: " + shown(root), shown(root).contains("Not connected.\nThat isn't the passphrase."));
+        assertFalse("nothing kept", Prefs.get(app).contains(Prefs.DEVICE_KEY));
+
+        typePassphrase(root, FakeServer.passphrase);
+        assertTrue("right one: " + shown(root), shown(root).contains("The server knows this car now."));
+        assertFalse("not on the unit: " + Prefs.get(app).getAll(), Prefs.get(app).getAll().toString().contains("quoted"));
+        assertFalse("not in the report", read("timeline.log").contains("quoted"));
+
+        tapParked(root, "Disconnect");
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("disconnected: " + shown(root), shown(root).contains("Not connected.\nDisconnected."));
+        assertEquals("the server ended it", 1, FakeServer.disconnected.size());
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void nothingStartsWithoutAConnection() throws Exception {
+        FakeServer.start("right-key");
+        FakeServer.refusal = "Authentik ended this car's connection.";
+        ActivityController<MainActivity> controller = stepOne(null);
+        View root = controller.get().getWindow().getDecorView();
+        assertFalse("not connected", find(root, "I'm parked: check for updates").isEnabled());
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "refused-key").apply();
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("not asked yet", find(root, "I'm parked: check for updates").isEnabled());
+        tapParked(root, "I'm parked: check for updates");
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("why: " + shown(root), shown(root).contains("Not connected. Authentik ended this car's connection. Connect again in step 1"));
+        assertFalse("refused", find(root, "I'm parked: check for updates").isEnabled());
+        controller.pause().stop().destroy();
+
+        // Also after a restart, and in the last step.
+        Connection.status = "";
+        Prefs.get(app).edit().putInt(Prefs.STEP, 12).putString(Prefs.STEP_NAME, "Save the report").apply();
+        controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        root = controller.get().getWindow().getDecorView();
+        assertFalse("no upload", find(root, "I'm parked: upload now").isEnabled());
+        find(root, "Go to step 1 to connect").performClick();
+
+        Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").apply();
+        tapParked(root, "Check the connection");
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("accepted again: " + shown(root), shown(root).contains("Connected.\nThe server accepts this car."));
+        assertTrue(find(root, "I'm parked: check for updates").isEnabled());
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    private ActivityController<MainActivity> stepOne(String key) {
+        Connection.status = "";
+        Prefs.get(app).edit().clear().putString(Prefs.DEVICE_KEY, key).apply();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        return controller;
+    }
+
+    private void startPairing(View root) throws Exception {
+        tapParked(root, "I'm parked: connect with your phone");
+        for (int i = 0; i < 100 && Connection.waiting == null; i++) Thread.sleep(20);
+        idleFor(Duration.ofSeconds(2));
+        find(root, "Cancel");
+    }
+
+    private void typePassphrase(View root, String passphrase) throws Exception {
+        tapParked(root, "I'm parked: use the passphrase");
+        AlertDialog entry = (AlertDialog) ShadowDialog.getLatestDialog();
+        editText(entry.getWindow().getDecorView()).setText(passphrase);
+        entry.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+    }
+
+    private static void tapParked(View root, String button) {
+        find(root, button).performClick();
+        idle();
+        ((AlertDialog) ShadowDialog.getLatestDialog()).getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        idle();
+    }
+
+    /** The screen as a picture, which SCREENSHOTS=<folder> also saves. */
+    private static Bitmap draw(MainActivity a) throws Exception {
+        View screen = a.getWindow().getDecorView();
+        Bitmap image = Bitmap.createBitmap(screen.getWidth(), screen.getHeight(), Bitmap.Config.ARGB_8888);
+        screen.draw(new Canvas(image));
+        String folder = System.getenv("SCREENSHOTS");
+        if (folder != null) {
+            try (OutputStream out = new FileOutputStream(new File(folder, "connect.png"))) {
+                image.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+        }
+        return image;
     }
 
     @Test
@@ -583,23 +841,21 @@ public class SmokeTest {
     }
 
     @Test
-    public void keyCannotChangeWhileItIsChecked() throws Exception {
+    public void connectionCannotChangeWhileItIsUsed() throws Exception {
         FakeServer.start("right-key");
         FakeServer.answer = new CountDownLatch(1);
-        Prefs.get(app).edit().clear().putString(Prefs.DEVICE_KEY, "wrong-key").apply();
-        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
-        idle();
+        ActivityController<MainActivity> controller = stepOne("right-key");
         View root = controller.get().getWindow().getDecorView();
-        Uploader.checkKey(app);
-        find(root, "Change the device key").performClick();
+        Updater.check(app);
+        find(root, "I'm parked: connect with your phone").performClick();
         idle();
-        assertNull("no key entry during the check", ShadowDialog.getLatestDialog());
+        assertNull("not during the update check", ShadowDialog.getLatestDialog());
 
         FakeServer.answer.countDown();
         waitForBackgroundWork();
-        find(root, "Change the device key").performClick();
+        find(root, "I'm parked: connect with your phone").performClick();
         idle();
-        assertTrue("key entry after the check", ShadowDialog.getLatestDialog() instanceof AlertDialog);
+        assertTrue("possible after it", ShadowDialog.getLatestDialog() instanceof AlertDialog);
         controller.pause().stop().destroy();
         assertNoCrash();
     }
@@ -614,7 +870,7 @@ public class SmokeTest {
         Uploader.start(app);
         waitForBackgroundWork();
         assertEquals("asked once, nothing uploaded", Collections.singletonList("GET /v1/update"), FakeServer.requests);
-        assertTrue("reason shown: " + Uploader.status, Uploader.status.contains("doesn't accept this device key"));
+        assertTrue("reason shown: " + Uploader.status, Uploader.status.contains("The server doesn't know this car. Connect again"));
         assertEquals("still waiting", 1, Uploader.waiting(app).length);
 
         Prefs.get(app).edit().putString(Prefs.DEVICE_KEY, "right-key").apply();
@@ -702,27 +958,6 @@ public class SmokeTest {
         assertNoCrash();
     }
 
-    /** Types a key in step 1, saves it and confirms that the car is parked. */
-    private void enterKey(View root, String button, String key) throws Exception {
-        enterKey(root, button, key, true);
-    }
-
-    private void enterKey(View root, String button, String key, boolean saved) throws Exception {
-        find(root, button).performClick();
-        idle();
-        AlertDialog entry = (AlertDialog) ShadowDialog.getLatestDialog();
-        editText(entry.getWindow().getDecorView()).setText(key);
-        entry.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-        idle();
-        if (!saved) return;
-        AlertDialog parked = (AlertDialog) ShadowDialog.getLatestDialog();
-        assertTrue("asks whether the car is parked", parked != entry);
-        parked.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-        waitForBackgroundWork();
-        // The screen refreshes once a second.
-        idleFor(Duration.ofSeconds(2));
-    }
-
     private static EditText editText(View v) {
         if (v instanceof EditText) return (EditText) v;
         if (v instanceof ViewGroup) {
@@ -760,6 +995,22 @@ public class SmokeTest {
         static volatile String update;
         /** The server answers once this is open. */
         static volatile CountDownLatch answer;
+        static final String CODE = "123456789";
+        static final String LINK = "https://auth.example/device?code=" + CODE;
+        /** What the owner did with the code, as the server tells it. */
+        static volatile String state;
+        static volatile String message;
+        static volatile String passphrase;
+        /** The credential of the car that is being connected. */
+        static volatile String pairing;
+        static final List<String> disconnected = Collections.synchronizedList(new ArrayList<>());
+        /** Why the server doesn't accept a credential. */
+        static volatile String refusal;
+        static volatile boolean offline;
+        /** How many accepted passphrases the car gets no answer to. */
+        static volatile int passphraseAnswersLost;
+        /** The car gets no answer when it asks whether it is connected. */
+        static volatile boolean checksLost;
         private static volatile String acceptedKey;
         private static boolean installed;
 
@@ -773,6 +1024,15 @@ public class SmokeTest {
             breakAfter = Integer.MAX_VALUE;
             ranges.clear();
             update = null;
+            state = "pending";
+            message = "";
+            passphrase = null;
+            pairing = null;
+            disconnected.clear();
+            refusal = "unauthorized";
+            offline = false;
+            passphraseAnswersLost = 0;
+            checksLost = false;
             // Java allows one factory per JVM.
             if (!installed) URL.setURLStreamHandlerFactory(protocol -> protocol.equals("https") ? new FakeServer() : null);
             installed = true;
@@ -782,33 +1042,71 @@ public class SmokeTest {
         protected URLConnection openConnection(URL url) {
             return new HttpsURLConnection(url) {
                 private int code;
+                private String error = "refused";
+                private final ByteArrayOutputStream body = new ByteArrayOutputStream();
 
-                @Override public int getResponseCode() {
+                @Override public int getResponseCode() throws IOException {
                     if (code != 0) return code;
-                    try {
-                        answer.await();
-                    } catch (InterruptedException e) {
-                        throw new IllegalStateException(e);
-                    }
+                    if (offline) throw new ConnectException("offline");
                     requests.add(getRequestMethod() + " " + url.getPath());
-                    if (!("Bearer " + acceptedKey).equals(getRequestProperty("Authorization"))) code = 401;
-                    else if (getRequestMethod().equals("PUT")) code = refusals.getOrDefault(sha256(), 201);
+                    boolean interrupted = false;
+                    while (answer.getCount() > 0) {
+                        try {
+                            answer.await();
+                        } catch (InterruptedException e) {
+                            interrupted = true; // The answer may already be on its way.
+                        }
+                    }
+                    if (interrupted) Thread.currentThread().interrupt();
+                    String key = getRequestProperty("Authorization").substring("Bearer ".length());
+                    if (url.getPath().equals("/v1/pairing")) {
+                        if (getRequestMethod().equals("POST")) pairing = key;
+                        if (state.equals("connected") && key.equals(pairing)) acceptedKey = key;
+                        code = getRequestMethod().equals("POST") ? 201 : 200;
+                    } else if (url.getPath().equals("/v1/passphrase")) {
+                        if (body.toString("UTF-8").equals(new JSONObject(Collections.singletonMap("passphrase", passphrase)).toString())) {
+                            acceptedKey = key;
+                            if (passphraseAnswersLost-- > 0) throw new ConnectException("lost");
+                            code = 201;
+                        } else {
+                            error = "That isn't the passphrase.";
+                            code = 403;
+                        }
+                    } else if (url.getPath().equals("/v1/credential")) {
+                        disconnected.add(key);
+                        code = 204;
+                    } else if (checksLost) {
+                        throw new ConnectException("lost");
+                    } else if (!key.equals(acceptedKey)) {
+                        error = refusal;
+                        code = 401;
+                    } else if (getRequestMethod().equals("PUT")) code = refusals.getOrDefault(sha256(), 201);
                     else code = update != null && url.getPath().equals("/v1/update") || asksForReport() ? 200 : 404;
                     return code;
                 }
 
                 @Override public InputStream getInputStream() {
-                    String answer = asksForReport() ? "{\"received\":" + received.getOrDefault(sha256(), new byte[0]).length + "}"
+                    String answer = url.getPath().equals("/v1/pairing") ? pairingAnswer()
+                            : getRequestMethod().equals("DELETE") || url.getPath().equals("/v1/passphrase") ? ""
+                            : asksForReport() ? "{\"received\":" + received.getOrDefault(sha256(), new byte[0]).length + "}"
                             : getRequestMethod().equals("GET") ? update
                             : "{\"sha256\":\"" + Checks.sha256(received.get(sha256())) + "\"}";
                     return new ByteArrayInputStream(answer.getBytes(StandardCharsets.UTF_8));
                 }
 
                 @Override public InputStream getErrorStream() {
-                    return new ByteArrayInputStream("{\"error\":\"refused\"}".getBytes(StandardCharsets.UTF_8));
+                    return new ByteArrayInputStream(new JSONObject(Collections.singletonMap("error", error)).toString().getBytes(StandardCharsets.UTF_8));
+                }
+
+                private String pairingAnswer() {
+                    // An interval of 0 is as fast as the app goes.
+                    return getRequestMethod().equals("POST")
+                            ? "{\"code\":\"" + CODE + "\",\"page\":\"https://auth.example/device\",\"link\":\"" + LINK + "\",\"expiresIn\":600,\"interval\":0}"
+                            : "{\"state\":\"" + state + "\",\"message\":\"" + message + "\"}";
                 }
 
                 @Override public OutputStream getOutputStream() throws IOException {
+                    if (!getRequestMethod().equals("PUT")) return body;
                     if (refusals.getOrDefault(sha256(), 0) == BREAKS) throw new IOException("Broken pipe");
                     String range = getRequestProperty("Content-Range");
                     if (range == null) received.put(sha256(), new byte[0]);
@@ -867,7 +1165,7 @@ public class SmokeTest {
             for (Thread t : Thread.getAllStackTraces().keySet()) {
                 String n = t.getName();
                 busy |= n.equals("scan") || n.equals("export") || n.equals("save") || n.equals("snapshot") || n.equals("upload")
-                        || n.equals("cameratest") || n.equals("update");
+                        || n.equals("cameratest") || n.equals("update") || n.equals("connect");
             }
             if (!busy) return;
         }

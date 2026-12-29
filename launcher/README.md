@@ -60,7 +60,7 @@ Below that are the way to Android's Wi-Fi screen and a check for updates.
 
 ## Privacy
 
-Binnacle doesn't read notifications, and stores only the chosen apps and the device key.
+Binnacle doesn't read notifications, and stores only the chosen apps and the car's credential for the server.
 Everything but updates works without internet, and Binnacle never changes the Wi-Fi or its network.
 
 ## Updates
@@ -75,10 +75,10 @@ Binnacle checks the file's checksum, version and signing certificate, and Androi
 The first time, Android also has to allow Binnacle to install apps.
 Binnacle closes for the update, so open it again afterwards.
 
-The server asks for the device key.
-Binnacle gets it from Car Probe 2.3 or later, where it is entered in step 1, and keeps a copy.
+The server answers only a car it knows.
+Binnacle uses the connection made in step 1 of Car Probe: it gets the credential from Car Probe 2.3 or later and keeps a copy.
 Car Probe gives it only to apps signed with its own key.
-When the server refuses the copy, Binnacle takes the key from Car Probe again.
+When the server refuses the copy, for example after connecting the car again, Binnacle takes the current one from Car Probe.
 
 ## Not tested on the unit yet
 
@@ -91,7 +91,7 @@ These depend on what the Dynavin does:
 - **As the home screen:** with another home app than Dynavin's, the display behind the steering wheel (MFA) lost the station and the directions.
   Binnacle is therefore an ordinary app until "Offer Binnacle as home screen" is turned on in Setup.
 - **Wi-Fi:** Dynavin may have changed or removed Android's Wi-Fi screens.
-- **Updates:** getting the key from Car Probe, and Android's installer replacing the running app.
+- **Updates:** getting the credential from Car Probe, and Android's installer replacing the running app.
   As the home screen, Binnacle should come back by itself.
 
 It doesn't open Android Auto or CarPlay by itself when a phone connects, and shows no drive data.
@@ -99,7 +99,7 @@ Both wait for Car Probe's reports.
 
 ## Installing
 
-1. Update Car Probe to 2.3 or later in its step 1, so that it can give Binnacle the device key.
+1. Update Car Probe to 2.3 or later in its step 1, so that it can give Binnacle its connection, and connect it there.
 2. Build and sign Binnacle with `launcher/build.sh` (see [CONTRIBUTING.md](../CONTRIBUTING.md#the-android-apps)), and copy `launcher/dist/binnacle.apk` to a USB stick.
 3. While parked, open it in the unit's file manager and install it.
 4. Open Binnacle, tap "Finish setup" and allow notification access and nearby devices.

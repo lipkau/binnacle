@@ -21,6 +21,11 @@ import (
 
 const testKey = "test-device-key"
 
+func TestMain(m *testing.M) {
+	passphraseRounds = 1
+	os.Exit(m.Run())
+}
+
 func testConfig(t *testing.T) config {
 	t.Helper()
 	sum := sha256.Sum256([]byte(testKey))

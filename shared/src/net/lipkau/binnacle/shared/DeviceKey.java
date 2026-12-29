@@ -4,7 +4,7 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Bundle;
 
-/** How the launcher gets the device key that was typed into Car Probe, so that nobody has to type it twice. */
+/** How the launcher gets the credential Car Probe got from connecting the car, so that nobody has to connect it twice. */
 public final class DeviceKey {
     /** The authority of Car Probe's DeviceKeyProvider, as its manifest declares it. */
     public static final Uri PROVIDER = Uri.parse("content://net.lipkau.binnacle.probe.devicekey");
@@ -13,7 +13,7 @@ public final class DeviceKey {
 
     private DeviceKey() {}
 
-    /** The key from Car Probe, or null without one: Car Probe is missing, too old to share it, or has none itself. */
+    /** The credential, or null without one: Car Probe is missing, too old to share it, or not connected. */
     public static String fromCarProbe(Context c) {
         try {
             Bundle answer = c.getContentResolver().call(PROVIDER, METHOD, null, null);

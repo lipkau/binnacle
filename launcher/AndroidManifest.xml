@@ -16,7 +16,7 @@
     <!-- Installs a checked update from the probe server. Android asks the user to confirm each one. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- The apps on the unit that can be opened, and Car Probe, which has the device key. -->
+    <!-- The apps on the unit that can be opened, and Car Probe, which has this car's credential. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />

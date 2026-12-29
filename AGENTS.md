@@ -29,12 +29,14 @@ Never run `probe/build.sh` or `launcher/build.sh` without the original key in pl
   issue or pull request.
 - Nothing here may change the unit's own software. Don't install Dynavin's updates as part of a test.
 - The server is reachable from the internet. Keep it unable to list, read or delete reports over HTTP, never unpack
-  or open an upload, and never let it send the unit anything but an update the user installs.
+  or open an upload, and never let it send the unit anything but an update the user installs and the answers to the
+  unit's own requests. The unit makes its credential itself; the server never sends one.
 - Car Probe uses the internet only when the owner taps a button for it.
   The launcher may look for an update by itself on unmetered Wi-Fi, but downloads and installs one only after the owner taps "I'm parked", and Android asks again.
   It must work fully offline, and must never change the Wi-Fi or switch networks: wireless Android Auto and CarPlay use it too.
-- The device key must never be in git, in the APK, in a log or in a report.
-  Car Probe gives it only to apps signed with its own key, which is how the launcher gets it.
+- The car's credential, the passphrase and Authentik's tokens must never be in git, in the APK, in a log or in a report.
+  Car Probe gives the credential only to apps signed with its own key, which is how the launcher gets it.
+  [ADR 1](docs/adr/0001-connecting-the-car.md) says why connecting works as it does.
 
 ## Images
 

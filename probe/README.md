@@ -33,10 +33,22 @@ street names or messages, is left out, and so are values under keys that name co
 data can still contain some, so keep reports private. Until the user taps "I'm parked", even after a restart, the
 timeline keeps only a few event types. Outside the drive file, positions and places are removed.
 
-Car Probe uses the internet only when you tap a button for it: uploading reports, checking for updates and checking the device key on `https://probe.services.lipkau.net`.
-The device key is entered once in step 1, before anything else needs it, and never goes into a report.
-Car Probe gives it to the launcher, and to no app that isn't signed with the same key.
-Car Probe asks the server whether the key is right when you save it, and again before it sends a report.
+Car Probe uses the internet only when you tap a button for it: connecting the car, uploading reports and checking for updates on `https://probe.services.lipkau.net`.
+
+The car is connected once, in step 1, in one of two ways:
+
+- **With your phone:** Car Probe shows a QR code, and the same as a page and a code.
+  Open it on your phone, sign in to Authentik and approve.
+  Car Probe notices by itself, as long as step 1 is on the screen.
+- **With the passphrase** of the server.
+  Car Probe sends it once and doesn't keep it.
+
+Either way Car Probe keeps a random credential that it made itself, and that nobody has to know.
+It never goes into a report, and Car Probe gives it only to the launcher, not to any app that isn't signed with the same key.
+Step 1 says whether the car is connected, and if not, why.
+Until it is, uploads and updates are off, and Car Probe asks the server again before it sends a report.
+A device key that was typed into an earlier version goes on working.
+
 The outbox keeps the newest five saved reports, each until the server confirms it has exactly that file.
 If a saved report can't be copied into the outbox, for example because the storage is full, step 13 says so and what to do.
 An upload that was cut off, for example because you left, continues where it stopped when you tap Upload again within a week.

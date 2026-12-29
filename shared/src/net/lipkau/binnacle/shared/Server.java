@@ -16,8 +16,8 @@ import java.nio.charset.StandardCharsets;
 import javax.net.ssl.HttpsURLConnection;
 
 /**
- * The probe server. It can't send the unit anything on its own. Every request carries the device key, which never goes
- * into a report or the log.
+ * The probe server. It can't send the unit anything on its own. Every request carries this car's credential, which
+ * never goes into a report or the log.
  */
 public final class Server {
     /** Where the releases of each app are. */
@@ -48,10 +48,11 @@ public final class Server {
         }
     }
 
-    /** The server doesn't know this device key. */
+    /** The server doesn't know this car's credential, or doesn't accept it at the moment. */
     public static final class KeyRefused extends Failure {
-        KeyRefused() {
-            super("The server doesn't accept this device key. Check it in step 1 of Car Probe.", false);
+        KeyRefused(String why) {
+            super((why.isEmpty() || why.equals("unauthorized") ? "The server doesn't know this car." : why)
+                    + " Connect again in step 1 of Car Probe.", false);
         }
     }
 
@@ -102,7 +103,7 @@ public final class Server {
     }
 
     public static HttpURLConnection open(String path, String key) throws IOException {
-        if (key == null || key.isEmpty()) throw new Failure("Enter the device key first.", false);
+        if (key == null || key.isEmpty()) throw new Failure("Connect this car in step 1 of Car Probe first.", false);
         HttpURLConnection http = (HttpURLConnection) new URL(BASE + path).openConnection();
         if (!(http instanceof HttpsURLConnection)) throw new Failure("Refusing a connection without HTTPS.", false);
         // A redirect could lead anywhere, with the key attached.
@@ -134,15 +135,19 @@ public final class Server {
         }
     }
 
-    public static Failure failure(int code, String answer) {
-        String detail;
+    /** What the server says went wrong, or an empty text. */
+    public static String detail(String answer) {
         try {
-            detail = new JSONObject(answer).optString("error");
+            return new JSONObject(answer).optString("error");
         } catch (JSONException e) {
-            detail = "";
+            return "";
         }
+    }
+
+    public static Failure failure(int code, String answer) {
+        String detail = detail(answer);
         switch (code) {
-            case 401: return new KeyRefused();
+            case 401: return new KeyRefused(detail);
             case 400: return new Failure("The server refused the report" + (detail.isEmpty() ? "" : ": " + detail) + ".", false, true);
             case 409: return new Failure("The server has less of the report than expected.", true);
             case 413: return new Failure("The report is larger than the server accepts. Save it to USB instead.", false, true);

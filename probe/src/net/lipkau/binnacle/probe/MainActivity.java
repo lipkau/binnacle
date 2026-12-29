@@ -30,6 +30,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import net.lipkau.binnacle.shared.Checks;
+import net.lipkau.binnacle.shared.Installer;
+
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.InputStream;
@@ -53,7 +56,8 @@ public final class MainActivity extends Activity {
 
     private static final int REQUEST_PERMISSIONS = 1;
     private static final int REQUEST_SAVE = 2;
-    private static final int REQUEST_KEY_FILE = 3;
+    private static final int REQUEST_CAMERA = 3;
+    private static final int REQUEST_KEY_FILE = 4;
     private static final Pattern RADIO_APP = Pattern.compile("radio|tuner|\\bdab|\\bfm\\b");
     private static final Pattern PHONE_APP = Pattern.compile("zlink|z-link|qlink|q-link|carlink|carplay|autokit|zjinnova");
 
@@ -92,6 +96,7 @@ public final class MainActivity extends Activity {
     private TextView liveUpload;
     private TextView liveUpdate;
     private TextView liveMic;
+    private TextView liveCamera;
     private String lastKey = "Nothing pressed yet";
     private int step;
 
@@ -116,7 +121,7 @@ public final class MainActivity extends Activity {
 
     /** After an update, Android may have turned notification access off. Step 1 shows it; go there if it is off. */
     private void noticeUpdate() {
-        long current = Updater.installedVersion(this);
+        long current = Installer.installedVersion(this);
         long seen = prefs.getLong(Prefs.SEEN_VERSION, current);
         prefs.edit().putLong(Prefs.SEEN_VERSION, current).apply();
         if (seen == current) return;
@@ -167,6 +172,8 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        // Asked for only by the camera test's button, after the user said the car is parked.
+        if (code == REQUEST_CAMERA && Perms.camera(this)) Cameras.startOpenTest(this);
         render();
     }
 
@@ -243,6 +250,7 @@ public final class MainActivity extends Activity {
         liveUpload = null;
         liveUpdate = null;
         liveMic = null;
+        liveCamera = null;
         content.removeAllViews();
         stepLabel.setText("Step " + (step + 1) + " of " + TITLES.length);
         titleView.setText(TITLES[step]);
@@ -294,6 +302,7 @@ public final class MainActivity extends Activity {
         if (liveUpload != null) liveUpload.setText(uploadText());
         if (liveUpdate != null) liveUpdate.setText(Updater.status.isEmpty() ? "Not checked yet" : Updater.status);
         if (liveMic != null) liveMic.setText(Audio.testStatus.isEmpty() ? "Not tested yet" : Audio.testStatus);
+        if (liveCamera != null) liveCamera.setText(Cameras.testStatus.isEmpty() ? "Not tested yet" : Cameras.testStatus);
         if (liveExport != null) liveExport.setText(exportStatus);
         if (liveSession != null) liveSession.setText(sessionText());
         if (liveDrive != null) liveDrive.setText(driveText());
@@ -368,10 +377,20 @@ public final class MainActivity extends Activity {
     }
 
     private void stepScan() {
-        body("This reads the unit's settings and installed apps. It can take a few minutes, and it changes nothing.");
+        body("This reads the unit's settings, hardware and installed apps. It can take a few minutes, and it changes nothing.");
         add(button("Run the scan", true, v -> startScan()), dp(72));
         liveScan = status();
         if (!scanning && !prefs.getBoolean(Prefs.SCAN_DONE, false)) startScan();
+
+        heading("Cameras (optional)");
+        body("Opens each camera that no other app is using, for " + Cameras.TEST_SECONDS + " seconds, and counts the pictures "
+                + "that arrive. Nothing is shown or saved: the report keeps only whether pictures came, their size and how many "
+                + "per second. Android asks for the camera permission when you start it. Stay on this screen until it says Done.");
+        liveCamera = status();
+        add(button("I'm parked: test the cameras", false, v -> whenParked(() -> {
+            if (!Perms.camera(this)) requestPermissions(new String[] {Manifest.permission.CAMERA}, REQUEST_CAMERA);
+            else Cameras.startOpenTest(this);
+        })), dp(68));
     }
 
     private void startScan() {
@@ -728,7 +747,7 @@ public final class MainActivity extends Activity {
         input.setHint("Device key");
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Device key for the probe server")
-                .setMessage("Type the key exactly as given. It stays in Car Probe and never goes into a report. "
+                .setMessage("Type the key exactly as given. Only Binnacle can read it from Car Probe, and it never goes into a report. "
                         + "After you save it, Car Probe asks the server whether it is right.")
                 .setView(input)
                 .setPositiveButton("Save", (d, w) -> {

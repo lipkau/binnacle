@@ -18,6 +18,8 @@ Car Probe: diagnostic app for the Dynavin
    Check notification access in step 1 after every update.
 4. Open Car Probe and follow the 13 steps. Steps 1-11 take about 40 minutes, car parked,
    both phones with you. Run the scan in step 3 again, even if you ran it before.
+   Step 3 also has an optional camera test: tap it while parked, allow the camera,
+   and stay on the screen until it says Done. It keeps no pictures.
    Step 8 has you call the Pixel from the iPhone and answer with the steering wheel,
    then call your mailbox while tapping each microphone, and test the microphones' levels.
    Keep your test home app installed: step 11 switches between it and the

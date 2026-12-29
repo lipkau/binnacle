@@ -43,8 +43,8 @@ jobs:
       - run: npm ci
       - run: npx biome ci --reporter=github
 
-  probe:
-    name: Car Probe
+  android:
+    name: Launcher and Car Probe
     needs: release-check
     runs-on: ubuntu-latest
     steps:
@@ -53,17 +53,19 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      # Platform 34 compiles the app; 37.0 is only for the smoke test.
+      # Platform 34 compiles the apps; 37.0 is only for their tests.
       - name: Install the Android build-tools and platforms
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34" "platforms;android-37.0" >/dev/null
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           # The default CAR_TOOLS. The action saves nothing from a path that contains `..`, and only warns.
           path: .tools/robolectric
-          key: robolectric-${{ hashFiles('probe/test/run-tests.sh', 'probe/test/pom.xml') }}
+          key: robolectric-${{ hashFiles('probe/test/robolectric.sh', 'probe/test/pom.xml') }}
       # Compiles without signing: the key never reaches GitHub.
       - run: probe/compile.sh
       - run: probe/test/run-tests.sh
+      - run: launcher/compile.sh
+      - run: launcher/test/run-tests.sh
 
   server:
     name: Server
@@ -134,7 +136,7 @@ jobs:
   ci-result:
     name: CI result
     if: always()
-    needs: [release-check, checks, probe, server, image, release]
+    needs: [release-check, checks, android, server, image, release]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job passed or was skipped

@@ -6,6 +6,8 @@ node_modules/
 # Build output and the Android signing key never belong in git.
 probe/build/
 probe/dist/
+launcher/build/
+launcher/dist/
 probe/signing/
 *.keystore
 *.jks

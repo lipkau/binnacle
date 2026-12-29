@@ -1,31 +1,40 @@
 # binnacle
 
-A dashboard for one Dynavin D10 Premium head unit (D10-DF56, Android 14) in the owner's car; the launcher that will be
-the dashboard is planned. `probe/` is Car Probe, a diagnostic Android app (Java, no Gradle) whose reports decide what
-the launcher can do. `server/` is the
-probe server (Go, standard library only) that collects the unit's reports and offers Car Probe updates.
+A dashboard for one Dynavin D10 Premium head unit (D10-DF56, Android 14) in the owner's car.
+`launcher/` is the dashboard, an Android app (Java, no Gradle).
+`probe/` is Car Probe, a diagnostic app built the same way, whose reports decide what the launcher can do.
+`shared/` is the Java source both apps contain: asking the probe server for an update, checking it and handing it to Android.
+`server/` is the probe server (Go, standard library only) that collects the unit's reports and offers updates of both apps.
 
 ## Validate
 
-Run `npm ci && npm run lint`, `probe/compile.sh && probe/test/run-tests.sh` and, in `server/`,
-`gofmt -l . && go vet ./... && go test ./...` before committing; CI runs the same. [CONTRIBUTING.md](CONTRIBUTING.md)
-covers the tools, the signing key and releases. Never run `probe/build.sh` without the original key in place.
+Run `npm ci && npm run lint`, `probe/compile.sh && probe/test/run-tests.sh`, `launcher/compile.sh && launcher/test/run-tests.sh` and, in `server/`, `gofmt -l . && go vet ./... && go test ./...` before committing; CI runs the same.
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the tools, the signing key and releases.
+Never run `probe/build.sh` or `launcher/build.sh` without the original key in place.
 
 ## Rules
 
 - Never commit the signing key (`probe/signing/probe.keystore`) or a signed APK. An APK signed with any other key
   can't update the app on the unit.
-- Car Probe's package name is `net.lipkau.binnacle.probe`, and the launcher's will be `net.lipkau.binnacle.launcher`.
+- Sign every app in this repository with the one existing key, until the owner decides otherwise. Never create another.
+- Car Probe's package name is `net.lipkau.binnacle.probe`, and the launcher's is `net.lipkau.binnacle.launcher`.
   Never change one: the unit treats another package name as another app, so it would stop taking updates.
-- `probe/release.sh` offers a build to the unit within a minute: the server reads `~/car-probe-releases` on this
+- `probe/release.sh` and `launcher/release.sh` offer a build to the unit within a minute: the server reads `~/car-probe-releases` on this
   host directly. Run it when the owner asks for a build, after `compile.sh` and the logic checks pass and the change
   is committed and pushed. Never run it with uncommitted changes, and never edit the releases folder by hand.
+- Installing the launcher must change nothing on the unit: it becomes a home app only when the owner turns that on.
+  With another home app than Dynavin's, the display behind the steering wheel lost the station and the directions.
+- The launcher leaves out a value the unit doesn't send. Never show a guess or a placeholder number.
 - Reports can contain routes, phone names and other personal details. Never commit one, and never paste one into an
   issue or pull request.
 - Nothing here may change the unit's own software. Don't install Dynavin's updates as part of a test.
 - The server is reachable from the internet. Keep it unable to list, read or delete reports over HTTP, never unpack
   or open an upload, and never let it send the unit anything but an update the user installs.
-- The device key must never be in git, in the APK or in a report.
+- Car Probe uses the internet only when the owner taps a button for it.
+  The launcher may look for an update by itself on unmetered Wi-Fi, but downloads and installs one only after the owner taps "I'm parked", and Android asks again.
+  It must work fully offline, and must never change the Wi-Fi or switch networks: wireless Android Auto and CarPlay use it too.
+- The device key must never be in git, in the APK, in a log or in a report.
+  Car Probe gives it only to apps signed with its own key, which is how the launcher gets it.
 
 ## Images
 

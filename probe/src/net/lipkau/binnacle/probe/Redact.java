@@ -12,7 +12,10 @@ import java.util.regex.Pattern;
  * Free of Android classes so it can be tested on a JVM.
  */
 final class Redact {
-    private static final Pattern MAC = Pattern.compile("(?i)\\b(?:[0-9a-f]{2}[:-]){4}([0-9a-f]{2})[:-]([0-9a-f]{2})\\b");
+    /** Without word boundaries: Android's Bluetooth player puts the address right after "__ROOT__". */
+    private static final Pattern MAC = Pattern.compile("(?i)(?:[0-9a-f]{2}[:-]){4}([0-9a-f]{2})[:-]([0-9a-f]{2})");
+    private static final Pattern CALL_STATE = Pattern.compile("mState: (\\w+)");
+    private static final Pattern CALL_OUTGOING = Pattern.compile("mOutgoing: (true|false)");
     private static final Pattern PHONE = Pattern.compile("(?<![\\w.])\\+?\\(?\\d[\\d ()/-]{6,}\\d(?![\\w.])");
     /** Keys whose values identify people, accounts or devices, whatever their type. */
     private static final Pattern PRIVATE_KEY = Pattern.compile(
@@ -59,6 +62,14 @@ final class Redact {
         t = INLINE_PLACE.matcher(t).replaceAll("$1<redacted>");
         t = COORDINATES.matcher(t).replaceAll("<coordinates>");
         return PHONE.matcher(t).replaceAll("<number>");
+    }
+
+    /** Only the state and direction of a Bluetooth call, because Android's own description of it includes the number. */
+    static String call(String description) {
+        Matcher state = CALL_STATE.matcher(description);
+        Matcher outgoing = CALL_OUTGOING.matcher(description);
+        return "state=" + (state.find() ? state.group(1) : "unknown")
+                + " direction=" + (!outgoing.find() ? "unknown" : outgoing.group(1).equals("true") ? "outgoing" : "incoming");
     }
 
     /** True for keys whose values must stay out of every part of the report. */

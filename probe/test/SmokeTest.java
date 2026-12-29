@@ -359,11 +359,17 @@ public class SmokeTest {
         grantEverything();
         assertTrue("no part failed", Scan.run(app, progress -> { }).isEmpty());
         Report.event("MARK", "test event");
+        Report.append(MediaBrowse.FILE, "children of __ROOT__AA:BB:CC:DD:EE:FF: 3");
+        installLaunchable("com.dnv.dnv_phone", "Phone");
         File zip = Exporter.build(app, true);
         Set<String> names = new HashSet<>();
         try (ZipFile z = new ZipFile(zip)) {
             Enumeration<? extends ZipEntry> entries = z.entries();
             while (entries.hasMoreElements()) names.add(entries.nextElement().getName());
+            assertEquals("addresses from earlier versions are shortened", "children of __ROOT__XX:XX:XX:XX:EE:FF: 3",
+                    new String(z.getInputStream(z.getEntry(MediaBrowse.FILE)).readAllBytes(), StandardCharsets.UTF_8).trim());
+            assertTrue("phone app wanted", new String(z.getInputStream(z.getEntry("apks/MISSING.txt")).readAllBytes(), StandardCharsets.UTF_8)
+                    .contains("com.dnv.dnv_phone"));
         }
         for (String expected : new String[] {"system.txt", "props.txt", "shell.txt", "settings.txt", "connections.txt",
                 "packages.tsv", "timeline.log", "final-state.txt", "logcat.txt", "scan-status.txt", "apks/MISSING.txt", "audio/inputs.txt", "audio/index.txt", Scan.ACTIONS_FILE,
@@ -492,6 +498,96 @@ public class SmokeTest {
         assertTrue("frequency kept", timeline.contains("freq=10450"));
         assertFalse("address redacted", timeline.contains("AA:BB:CC:DD:EE:FF"));
         assertNoCrash();
+    }
+
+    @Test
+    public void buttonTestsShowWhatArrived() throws Exception {
+        ServiceController<RecorderService> service = Robolectric.buildService(RecorderService.class,
+                new Intent().putExtra("why", RecorderService.WHY_USER)).create().startCommand(0, 1);
+        idle();
+        Buttons.test("extra_long");
+        idleFor(Duration.ofSeconds(11));
+        assertEquals("Nothing arrived", Buttons.status("extra_long"));
+        Buttons.test("extra_short");
+        assertEquals("Press it now", Buttons.status("extra_short"));
+        // Without a scan: the recorder has to know this broadcast by itself.
+        app.sendBroadcast(new Intent("dynavin.intent.action.KeyEvent").putExtra("keycode", 400).putExtra("longpress", false));
+        idle();
+        app.sendBroadcast(new Intent("android.bluetooth.headsetclient.profile.action.AG_CALL_CHANGED"));
+        idleFor(Duration.ofSeconds(11));
+        String result = Buttons.status("extra_short");
+        assertTrue(result, result.startsWith("Arrived: KeyEvent") && result.contains("keycode=400"));
+        app.sendBroadcast(new Intent("android.bluetooth.headsetclient.profile.action.AG_CALL_CHANGED"));
+        idle();
+        service.destroy();
+        String timeline = timeline();
+        assertTrue(timeline, timeline.contains("extra_long: nothing arrived"));
+        assertTrue(timeline, timeline.contains("extra_short: arrived KeyEvent"));
+        assertTrue(timeline, timeline.contains("direction=unknown, last button KeyEvent"));
+        assertTrue(timeline, timeline.contains("direction=unknown, no button seen in the 10 s before"));
+        assertNoCrash();
+    }
+
+    @Test
+    public void changedSettingsAreRecordedWithoutPrivateText() throws Exception {
+        UnitSettings.values.clear();
+        UnitSettings.values.put(SettingsWatch.DAB_STATION, "hr3");
+        UnitSettings.values.put("DSetting_phone_last", "Anna");
+        UnitSettings.values.put("volume_music", "5");
+        Robolectric.setupContentProvider(UnitSettings.class, "settings");
+        SettingsWatch watch = new SettingsWatch(app);
+        watch.start();
+        waitForSetting(watch, SettingsWatch.DAB_STATION, "hr3");
+        // The first pass has to finish before a change counts as one.
+        Thread.sleep(300);
+        UnitSettings.values.put("DSetting_phone_last", "Berta");
+        UnitSettings.values.put("volume_music", "6");
+        UnitSettings.values.put(SettingsWatch.DAB_STATION, "hr1");
+        idleFor(Duration.ofSeconds(11));
+        waitForSetting(watch, SettingsWatch.DAB_STATION, "hr1");
+        waitForSetting(watch, "DSetting_phone_last", "Berta");
+        UnitSettings.values.put(SettingsWatch.DAB_STATION, "hr4");
+        app.getContentResolver().notifyChange(Uri.parse("content://settings/system/" + SettingsWatch.DAB_STATION), null);
+        Thread.sleep(100);
+        idleFor(Duration.ofSeconds(1));
+        waitForSetting(watch, SettingsWatch.DAB_STATION, "hr4");
+        Thread.sleep(100);
+        watch.stop();
+        String timeline = timeline();
+        assertFalse("the first values are no change", timeline.contains("=hr3"));
+        assertTrue(timeline, timeline.contains(SettingsWatch.DAB_STATION + "=hr1 (found by polling)"));
+        assertTrue(timeline, timeline.contains(SettingsWatch.DAB_STATION + "=hr4 (notified)"));
+        assertTrue(timeline, timeline.contains("DSetting_phone_last=<text>"));
+        assertFalse("no contact", timeline.contains("Berta"));
+        assertFalse("only the unit's own settings", timeline.contains("volume_music"));
+        assertNoCrash();
+    }
+
+    private static void waitForSetting(SettingsWatch watch, String key, String value) throws Exception {
+        for (int i = 0; i < 100 && !value.equals(watch.value(key)); i++) Thread.sleep(50);
+        assertEquals(value, watch.value(key));
+    }
+
+    private static String timeline() throws Exception {
+        Report.flush();
+        return new String(Files.readAllBytes(new File(Report.dir(), "timeline.log").toPath()), StandardCharsets.UTF_8);
+    }
+
+    /** Android's settings, with Dynavin's in the system table as on the unit. */
+    public static final class UnitSettings extends ContentProvider {
+        static final Map<String, String> values = new ConcurrentHashMap<>();
+
+        @Override public Cursor query(Uri uri, String[] columns, String where, String[] args, String order) {
+            android.database.MatrixCursor c = new android.database.MatrixCursor(columns);
+            if (uri.getPath().equals("/system")) values.forEach((k, v) -> c.addRow(new Object[] {k, v}));
+            return c;
+        }
+
+        @Override public boolean onCreate() { return true; }
+        @Override public Uri insert(Uri uri, ContentValues v) { return null; }
+        @Override public int update(Uri uri, ContentValues v, String where, String[] args) { return 0; }
+        @Override public int delete(Uri uri, String where, String[] args) { return 0; }
+        @Override public String getType(Uri uri) { return null; }
     }
 
     @Test

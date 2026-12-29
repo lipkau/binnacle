@@ -20,10 +20,13 @@ Car Probe: diagnostic app for the Dynavin
    both phones with you. Run the scan in step 3 again, even if you ran it before.
    Step 3 also has an optional camera test: tap it while parked, allow the camera,
    and stay on the screen until it says Done. It keeps no pictures.
+   Step 6 tests the steering wheel buttons and the extra button one at a time: tap a
+   test, then press that button within 10 seconds.
    Step 8 has you call the Pixel from the iPhone and answer with the steering wheel,
    then call your mailbox while tapping each microphone, and test the microphones' levels.
    Keep your test home app installed: step 11 switches between it and the
-   Dynavin home screen to see what feeds the display behind the steering wheel.
+   Dynavin home screen to see what feeds the display behind the steering wheel, and
+   whether the extra button still works.
    Step 12 records an optional drive of about 15 minutes. Start it while parked, then
    leave the screen alone. When parked again, tap "I'm parked: finish the drive".
    It records where you drove, your speed and the distance.

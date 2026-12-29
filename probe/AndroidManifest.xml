@@ -3,8 +3,8 @@
      updates. 2.0 moved from app.carprobe.dynavin; see CONTRIBUTING.md. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="net.lipkau.binnacle.probe"
-    android:versionCode="11"
-    android:versionName="2.6">
+    android:versionCode="12"
+    android:versionName="2.7">
 
     <!-- Only for the probe server. Small reports upload by themselves; connecting this car, uploading large reports and
          fetching updates start with a tap. -->

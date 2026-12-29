@@ -102,6 +102,8 @@ public final class MainActivity extends Activity {
     private Checks.Update shownOffer;
     private Checks.Update shownDownload;
     private TextView liveMic;
+    private TextView liveStation;
+    private final Map<String, TextView> liveButtons = new LinkedHashMap<>();
     private TextView liveCamera;
     private String lastKey = "Nothing pressed yet";
     private int step;
@@ -193,6 +195,7 @@ public final class MainActivity extends Activity {
             lastKey = KeyEvent.keyCodeToString(e.getKeyCode()) + "  (scan code " + e.getScanCode() + ", from "
                     + (device == null ? "unknown" : device.getName()) + ")";
             Report.event("KEY", lastKey);
+            if (e.getRepeatCount() == 0) Buttons.heard(KeyEvent.keyCodeToString(e.getKeyCode()));
         }
         return super.dispatchKeyEvent(e);
     }
@@ -265,6 +268,8 @@ public final class MainActivity extends Activity {
         shownReady = Connection.ready(this);
         shownKey = prefs.contains(Prefs.DEVICE_KEY);
         liveMic = null;
+        liveStation = null;
+        liveButtons.clear();
         liveCamera = null;
         content.removeAllViews();
         stepLabel.setText("Step " + (step + 1) + " of " + TITLES.length);
@@ -329,9 +334,19 @@ public final class MainActivity extends Activity {
         if (liveMic != null) liveMic.setText(Audio.testStatus.isEmpty() ? "Not tested yet" : Audio.testStatus);
         if (liveCamera != null) liveCamera.setText(Cameras.testStatus.isEmpty() ? "Not tested yet" : Cameras.testStatus);
         if (liveExport != null) liveExport.setText(exportStatus);
+        if (liveStation != null) liveStation.setText(stationText());
+        for (Map.Entry<String, TextView> e : liveButtons.entrySet()) e.getValue().setText(Buttons.status(e.getKey()));
         if (liveSession != null) liveSession.setText(sessionText());
         if (liveDrive != null) liveDrive.setText(driveText());
         if (liveHome != null) liveHome.setText(homeText());
+    }
+
+    private String stationText() {
+        RecorderService service = RecorderService.instance;
+        if (service == null) return "Recording has not started";
+        String fm = service.setting(SettingsWatch.FM_STATION);
+        String dab = service.setting(SettingsWatch.DAB_STATION);
+        return fm == null && dab == null ? "The unit stores no station name" : "FM: " + fm + "\nDAB+: " + dab;
     }
 
     private String sessionText() {
@@ -464,6 +479,10 @@ public final class MainActivity extends Activity {
         add(button("Open the radio", true, v -> { mark("radio watch started"); openApp(Prefs.RADIO_APP); }), dp(72));
         answer("radio_background", "Back here, is the radio still playing?", "Yes", "No");
         answer("radio_band", "What were you listening to?", "DAB+", "FM", "Both");
+        heading("Station names the unit stores");
+        liveStation = status();
+        note("Change the station a few more times, on DAB+ and FM if you can, and look here after each change.");
+        answer("station_setting", "Does the name for what you hear follow each change?", "Yes", "Only on DAB+", "Only on FM", "No");
     }
 
     private void stepControl() {
@@ -497,12 +516,35 @@ public final class MainActivity extends Activity {
         liveKey = status();
         answer("button_home", "What did the Home button open?", "New home app", "Dynavin home", "Something else");
         answer("button_extra", "Did the extra button open Z-Link?", "Yes", "No");
+        heading("One button at a time");
+        body("Tap a test, then press that button once within " + Buttons.WINDOW_MS / 1000 + " seconds. If it leaves this screen, come back "
+                + "here to see what arrived. Skip a button your steering wheel doesn't have. Don't press answer or hang up here: they "
+                + "could redial. Step 8 covers them.");
+        buttonTest("swc_next", "Steering wheel: next");
+        buttonTest("swc_prev", "Steering wheel: previous");
+        buttonTest("swc_mode", "Steering wheel: mode");
+        buttonTest("swc_voice", "Steering wheel: voice");
+        buttonTest("extra_short", "Extra button: short press");
+        buttonTest("extra_long", "Extra button: long press");
         heading("Microphone in the top bar");
         body("With only Bluetooth connected, tap the microphone at the top left of the Dynavin home screen, then come back here. "
                 + "Repeat it while Z-Link shows Android Auto.");
         answer("mic_bluetooth", "With only Bluetooth, what did it open?", "Phone app", "Voice assistant", "Nothing", "Something else");
         answer("mic_zlink", "With Android Auto, what did it open?", "Assistant", "Phone app", "Nothing", "Something else");
         answer("top_bar_values", "Do the Dynavin top bar's signal bars and battery match the phone's?", "Yes", "No", "No phone connected");
+    }
+
+    /** Shows and records which presses reach an ordinary app. */
+    private void buttonTest(String id, String label) {
+        add(button("Test " + label, false, v -> {
+            if (RecorderService.instance == null) {
+                Toast.makeText(this, "Recording has not started", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Buttons.test(id);
+            refreshLive();
+        }), dp(64));
+        liveButtons.put(id, status());
     }
 
     private void stepPhones() {
@@ -606,7 +648,8 @@ public final class MainActivity extends Activity {
     }
 
     private void stepCluster() {
-        body("This finds out what keeps the station, directions and caller showing on the display behind the steering wheel. "
+        body("This finds out what keeps the station, directions and caller showing on the display behind the steering wheel, "
+                + "and whether the extra button still works with another home app. "
                 + "For directions, connect the Android phone and start a Google Maps route in Android Auto first. "
                 + "Old text can stay on that display, so each question asks about something new: change the station, "
                 + "wait for the next direction, or call the Pixel from the iPhone, then look for about 30 seconds.");
@@ -631,6 +674,7 @@ public final class MainActivity extends Activity {
         add(button("Open the Dynavin home screen", true, v -> { mark("open vendor home once"); openVendorHome(); }), dp(68));
         answer("cluster_after_open", "Does the display show the new information now?", "Both, and it stays", "Both, then it stops",
                 "Station only", "Directions only", "No");
+        extraButton("cluster_after_open");
 
         heading("4. Finish");
         note("Tap Choose home app and pick the home app you want to keep using for now.");
@@ -641,6 +685,13 @@ public final class MainActivity extends Activity {
         answer(prefix + "_radio", "Change the station. Does the display show the new one?", "Yes", "No", "Not tested");
         answer(prefix + "_nav", "Does it show the next new direction?", "Yes", "No", "Not tested");
         answer(prefix + "_caller", "Call the Pixel from the iPhone. Does it show the caller?", "Yes", "No", "Not tested");
+        extraButton(prefix);
+    }
+
+    private void extraButton(String prefix) {
+        buttonTest(prefix + "_extra_short", "Extra button: short press");
+        answer(prefix + "_extra", "Did the short press open Z-Link?", "Yes", "No", "Not tested");
+        buttonTest(prefix + "_extra_long", "Extra button: long press");
     }
 
     private void clusterMark(String id, String title) {
@@ -735,7 +786,7 @@ public final class MainActivity extends Activity {
     private void stepSave() {
         body("Plug in a USB stick and tap Save. When the file picker opens, choose the USB stick. A copy also goes to the unit's Download folder.");
         CheckBox apks = new CheckBox(this);
-        apks.setText("Also include the radio, Z-Link, home and vehicle app files (up to 200 MB, helps if their controls need closer study)");
+        apks.setText("Also include the radio, Z-Link, home, phone and vehicle app files (up to 200 MB, helps if their controls need closer study)");
         apks.setTextColor(TEXT);
         apks.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         add(apks, ViewGroup.LayoutParams.WRAP_CONTENT);

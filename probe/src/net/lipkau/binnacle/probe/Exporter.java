@@ -26,13 +26,15 @@ import java.util.zip.ZipOutputStream;
 
 /** Packs the report into one zip and copies it to every location the unit allows. */
 final class Exporter {
-    private static final int MAX_VEHICLE_APPS = 10;
-    private static final long MAX_VEHICLE_APK = 60L * 1024 * 1024;
+    private static final int MAX_APPS = 10;
+    private static final long MAX_APK = 60L * 1024 * 1024;
     /** All app files together, so a report stays small enough to upload and to fit on the stick. */
     static final long MAX_APKS = 200L * 1024 * 1024;
     private static final java.util.regex.Pattern VEHICLE_APP = java.util.regex.Pattern.compile(
             // Air (climate) and TestFrame were seen on the unit; climate data there means the unit already reads the CAN bus.
             "vehicle|\\bobd|can_?(bus|box|log)|\\bhud\\b|car_?info|carservice|\\bmcu|\\bair\\b|climate|hvac|testframe");
+    private static final java.util.regex.Pattern PHONE_APP = java.util.regex.Pattern.compile(
+            "[._](bt_?)?(phone|dialer) |\\b(bt|bluetooth) phone$");
 
     private Exporter() {}
 
@@ -72,6 +74,7 @@ final class Exporter {
         File partial = new File(folder(c), "binnacle-probe-report-" + stamp + ".zip.part");
         // On the writer thread: events that arrive while zipping wait, instead of changing a file half-way through.
         Report.exclusive(() -> {
+            maskOldAddresses();
             try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(partial))) {
                 addTree(out, Report.dir(), "");
                 if (includeApks) addApks(c, out);
@@ -81,6 +84,16 @@ final class Exporter {
         File zip = new File(folder(c), "binnacle-probe-report-" + stamp + ".zip");
         if (!partial.renameTo(zip)) throw new IOException("Could not finish " + zip.getName());
         return zip;
+    }
+
+    /** Car Probe 2.6 and earlier wrote the phones' full Bluetooth addresses to this file, and it is only ever added to. */
+    private static void maskOldAddresses() throws IOException {
+        File file = new File(Report.dir(), MediaBrowse.FILE);
+        if (!file.exists()) return;
+        java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
+        String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), utf8);
+        String masked = Redact.mac(text);
+        if (!masked.equals(text)) java.nio.file.Files.write(file.toPath(), masked.getBytes(utf8));
     }
 
     private interface Collector {
@@ -118,8 +131,8 @@ final class Exporter {
     }
 
     /**
-     * Adds the chosen apps' files, then the vehicle apps', up to {@link #MAX_APKS} in total. What was left out and why
-     * goes into apks/MISSING.txt inside the zip: errors.txt can't change while the zip is being written.
+     * Adds the chosen apps' files, then the Bluetooth Phone app's and the vehicle apps', up to {@link #MAX_APKS} in
+     * total. What was left out and why goes into apks/MISSING.txt inside the zip: errors.txt can't change while the zip is being written.
      */
     private static void addApks(Context c, ZipOutputStream out) throws IOException {
         SharedPreferences prefs = Prefs.get(c);
@@ -127,7 +140,8 @@ final class Exporter {
                 prefs.getString(Prefs.RADIO_APP, null), prefs.getString(Prefs.PHONE_APP, null), prefs.getString(Prefs.HOME_APP, null)));
         packages.remove(null);
         List<String> missing = new ArrayList<>();
-        for (String pkg : vehiclePackages(c, missing)) packages.add(pkg);
+        packages.addAll(systemPackages(c, PHONE_APP, missing));
+        packages.addAll(systemPackages(c, VEHICLE_APP, missing));
         long total = 0;
         for (String pkg : packages) {
             try {
@@ -155,16 +169,16 @@ final class Exporter {
         out.closeEntry();
     }
 
-    /** The preinstalled apps that may show or pass on vehicle data. Large ones are skipped and listed in {@code missing}. */
-    static List<String> vehiclePackages(Context c, List<String> missing) {
+    /** The preinstalled apps whose package name and label match. Large ones are skipped and listed in {@code missing}. */
+    private static List<String> systemPackages(Context c, java.util.regex.Pattern wanted, List<String> missing) {
         List<String> found = new ArrayList<>();
         PackageManager pm = c.getPackageManager();
         for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
-            if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0 || found.size() >= MAX_VEHICLE_APPS) continue;
+            if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0 || found.size() >= MAX_APPS) continue;
             if (ai.packageName.startsWith("com.android.") || ai.packageName.startsWith("com.google.")) continue;
-            if (!VEHICLE_APP.matcher((ai.packageName + " " + ai.loadLabel(pm)).toLowerCase(Locale.ROOT)).find()) continue;
+            if (!wanted.matcher((ai.packageName + " " + ai.loadLabel(pm)).toLowerCase(Locale.ROOT)).find()) continue;
             long size = ai.sourceDir == null ? 0 : new File(ai.sourceDir).length();
-            if (size > MAX_VEHICLE_APK) missing.add(ai.packageName + ": left out, " + size / (1024 * 1024) + " MB is too large");
+            if (size > MAX_APK) missing.add(ai.packageName + ": left out, " + size / (1024 * 1024) + " MB is too large");
             else if (ai.sourceDir != null) found.add(ai.packageName);
         }
         return found;

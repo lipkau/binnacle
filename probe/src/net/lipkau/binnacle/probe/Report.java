@@ -25,7 +25,7 @@ final class Report {
     private static final AtomicInteger DROPPED = new AtomicInteger();
     private static final AtomicInteger WRITE_FAILURES = new AtomicInteger();
     /** Operator marks and test results are few and are kept even after the timeline is full. */
-    private static final Set<String> KEEP = new java.util.HashSet<>(java.util.Arrays.asList("MARK", "ANSWER", "TEST", "CALL", "WAKE", "BOOT", "REC", "DRIVE"));
+    private static final Set<String> KEEP = new java.util.HashSet<>(java.util.Arrays.asList("MARK", "ANSWER", "TEST", "CALL", "BUTTON", "WAKE", "BOOT", "REC", "DRIVE"));
     /** The only categories kept during a drive. None of them can carry text from navigation or other apps. */
     private static final Set<String> WHILE_DRIVING = new java.util.HashSet<>(java.util.Arrays.asList("DRIVE", "REC", "BOOT", "APP", "MARK", "ANSWER", "CAMERA"));
     private static volatile boolean driving;

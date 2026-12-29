@@ -42,6 +42,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx biome ci --reporter=github
+      - name: Release scripts
+        run: python3 -m unittest discover -s tests
 
   android:
     name: Launcher and Car Probe
@@ -61,7 +63,7 @@ jobs:
           # The default CAR_TOOLS. The action saves nothing from a path that contains `..`, and only warns.
           path: .tools/robolectric
           key: robolectric-${{ hashFiles('probe/test/robolectric.sh', 'probe/test/pom.xml') }}
-      # Compiles without signing: the key never reaches GitHub.
+      # Compiles without signing: the key never reaches GitHub (docs/adr/0002-publishing-the-apps.md).
       - run: probe/compile.sh
       - run: probe/test/run-tests.sh
       - run: launcher/compile.sh

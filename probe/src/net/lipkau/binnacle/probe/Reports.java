@@ -18,7 +18,7 @@ final class Reports {
 
     private Reports() {}
 
-    /** Returns if the server accepts the device key. Asking for the update needs the key and transfers almost nothing. */
+    /** Returns if the server accepts the credential. Asking for the update needs it and transfers almost nothing. */
     static void checkKey(String key) throws IOException {
         Server.update(Server.PROBE, key);
     }
@@ -35,7 +35,7 @@ final class Reports {
     }
 
     /**
-     * Asks how much of the report the server has. This also checks the key: the server refuses a wrong one without
+     * Asks how much of the report the server has. This also checks the credential: the server refuses a wrong one without
      * reading the report, which looks like a lost connection while a large one is still being sent.
      */
     static Held held(String sha256, String key) throws IOException {

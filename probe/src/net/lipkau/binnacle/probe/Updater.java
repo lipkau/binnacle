@@ -38,9 +38,11 @@ final class Updater {
         busy = true;
         offered = null;
         status = "Asking the server…";
+        String key = Prefs.get(c).getString(Prefs.DEVICE_KEY, null);
         new Thread(() -> {
             try {
-                Checks.Update u = Server.update(Server.PROBE, Prefs.get(c).getString(Prefs.DEVICE_KEY, null));
+                Checks.Update u = Server.update(Server.PROBE, key);
+                Connection.accepted(c, key);
                 if (!Checks.isUpdate(u, c.getPackageName(), Installer.installedVersion(c))) {
                     status = "Car Probe is up to date.";
                 } else {
@@ -48,6 +50,8 @@ final class Updater {
                     status = "Version " + u.versionName + " is available (" + u.size / 1024 + " KB). " + u.notes;
                 }
                 Report.event("UPDATE", "checked: " + status);
+            } catch (Server.KeyRefused f) {
+                status = Connection.refused(c, key, f);
             } catch (Server.Failure f) {
                 status = f.getMessage();
             } catch (IOException | RuntimeException e) {
@@ -65,10 +69,11 @@ final class Updater {
         Context c = activity.getApplicationContext();
         busy = true;
         status = "Downloading " + u.versionName + "…";
+        String key = Prefs.get(c).getString(Prefs.DEVICE_KEY, null);
         new Thread(() -> {
             File apk = new File(c.getCacheDir(), "update.apk");
             try {
-                Server.download(Server.PROBE, u, apk, Prefs.get(c).getString(Prefs.DEVICE_KEY, null));
+                Server.download(Server.PROBE, u, apk, key);
                 String problem = Installer.problem(c, u, apk);
                 if (problem != null) {
                     status = problem;
@@ -78,6 +83,8 @@ final class Updater {
                 status = "Checked. Confirm the installation on the screen.";
                 Report.event("UPDATE", "installing " + u.versionName + " (" + u.versionCode + ")");
                 Installer.commit(c, apk, session -> answer(c, session));
+            } catch (Server.KeyRefused f) {
+                status = Connection.refused(c, key, f);
             } catch (Server.Failure f) {
                 status = f.getMessage();
             } catch (IOException | RuntimeException e) {

@@ -49,8 +49,8 @@
     <string name="update_found">Version %1$s is available.</string>
     <string name="update_none">Binnacle is up to date.</string>
     <string name="update_offline">No connection to the server. Check the Wi-Fi.</string>
-    <string name="update_no_key">Binnacle gets the device key from Car Probe, which has none to give. Update Car Probe and check the key, both in its step 1.</string>
-    <string name="update_key_refused">The server doesn\'t accept the device key. Change it in step 1 of Car Probe; Binnacle takes it from there.</string>
+    <string name="update_no_key">Binnacle uses Car Probe\'s connection to the server, and there is none. Update Car Probe and connect it, both in its step 1.</string>
+    <string name="update_key_refused">The server no longer accepts this car. Connect again in step 1 of Car Probe; Binnacle uses the same connection.</string>
     <string name="update_title">Install Binnacle %1$s?</string>
     <string name="update_install">I\'m parked: install</string>
     <string name="update_later">Not now</string>

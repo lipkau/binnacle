@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The libraries of the Robolectric smoke test, which run-tests.sh downloads. Renovate updates them here. -->
+<!-- The libraries of the tests, which run-tests.sh downloads. Renovate updates them here. -->
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
   <groupId>net.lipkau.binnacle</groupId>
@@ -21,6 +21,12 @@
       <groupId>junit</groupId>
       <artifactId>junit</artifactId>
       <version>4.13.2</version>
+    </dependency>
+    <!-- Reads the QR codes that the app draws. Only the tests use it. -->
+    <dependency>
+      <groupId>com.google.zxing</groupId>
+      <artifactId>core</artifactId>
+      <version>3.6.0</version>
     </dependency>
   </dependencies>
 </project>

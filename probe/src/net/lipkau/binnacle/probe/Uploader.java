@@ -24,8 +24,6 @@ final class Uploader {
     static final long[] RETRY_MS = {10_000, 30_000};
 
     static volatile String status = "";
-    /** The answer to the last key check, for step 1. */
-    static volatile String keyStatus = "";
     private static volatile boolean running;
 
     private Uploader() {}
@@ -93,28 +91,6 @@ final class Uploader {
         return start + "it could not be copied to the reports that wait here (" + e.getMessage() + "). To retry, " + again;
     }
 
-    /** Asks the server whether it accepts the entered device key. The caller has checked that the car is parked. */
-    static void checkKey(Context context) {
-        if (running) return;
-        String key = Prefs.get(context).getString(Prefs.DEVICE_KEY, null);
-        running = true;
-        keyStatus = "Checking the device key…";
-        new Thread(() -> {
-            try {
-                Reports.checkKey(key);
-                keyStatus = "The server accepts the device key.";
-            } catch (Server.Failure f) {
-                keyStatus = "Device key not confirmed: " + f.getMessage();
-            } catch (IOException | RuntimeException e) {
-                keyStatus = "Device key saved but not checked: no connection to the server (" + e.getClass().getSimpleName()
-                        + "). It is checked again before an upload.";
-            } finally {
-                Report.event("UPLOAD", keyStatus);
-                running = false;
-            }
-        }, "upload").start();
-    }
-
     /**
      * Uploads every waiting report, oldest first, retrying twice when that can help. A report the server refuses stays
      * waiting and doesn't hold up the others. Runs on its own thread and reports through {@link #status}. The caller has
@@ -141,6 +117,7 @@ final class Uploader {
                         sent++;
                     } catch (Server.Failure f) {
                         Report.event("UPLOAD", name + " failed: " + f.getMessage());
+                        if (f instanceof Server.KeyRefused) Connection.refused(c, key, (Server.KeyRefused) f);
                         if (!f.onlyThisReport) {
                             status = "Not uploaded: " + f.getMessage() + " The report stays waiting." + refused;
                             return;

@@ -23,8 +23,13 @@ final class Prefs {
     static final String SCAN_PROBLEMS = "scan_problems";
     /** Why the last saved report is not waiting for upload, as shown in step 13. Absent if it is. */
     static final String QUEUE_PROBLEM = "queue_problem";
-    /** Sent to the probe server. Never in a report. Only {@link DeviceKeyProvider} gives it out, to the launcher. */
+    /**
+     * This car's credential for the probe server: one that {@link Connection} made, or a device key typed into a
+     * version before 2.5. Never in a report. Only {@link DeviceKeyProvider} gives it out, to the launcher.
+     */
     static final String DEVICE_KEY = "device_key";
+    /** Why the server refused the credential the last time. Absent if it didn't. */
+    static final String CONNECTION_PROBLEM = "connection_problem";
     /** The version that last ran, to notice an update and recheck notification access. */
     static final String SEEN_VERSION = "seen_version";
 

@@ -37,7 +37,7 @@ final class Updates {
     /** The server blocks an address after ten refused keys in an hour, and Car Probe shares this one. */
     private static final long CHECK_EVERY_MS = 60 * 60_000;
     private static final long RETRY_AFTER_MS = 5 * 60_000;
-    /** A copy of Car Probe's device key, so updates go on without Car Probe. Never in a log. */
+    /** A copy of Car Probe's credential, so updates go on without Car Probe. Never in a log. */
     private static final String KEY = "device_key";
 
     /** The version to install, or null. */
@@ -80,7 +80,7 @@ final class Updates {
 
     /**
      * Whether requests now go over an unmetered Wi-Fi with internet. The network's name would need the location
-     * permission and adds nothing, because the server identifies itself and asks for the device key. The link to a
+     * permission and adds nothing, because the server identifies itself and asks for this car's credential. The link to a
      * phone for wireless Android Auto or CarPlay doesn't count, as long as Android finds no internet on it.
      */
     private boolean onFreeWifi() {

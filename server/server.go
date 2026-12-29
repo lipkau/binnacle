@@ -27,6 +27,9 @@ type server struct {
 	launcher *releases
 	reports  *reportStore
 	failures *failureLimiter
+
+	credentials *credentialStore
+	pairings    *pairings
 }
 
 func newServer(cfg config, log *slog.Logger) (*server, error) {
@@ -34,10 +37,14 @@ func newServer(cfg config, log *slog.Logger) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
+	credentials, err := newCredentialStore(cfg, log, cfg.authentik)
+	if err != nil {
+		return nil, err
+	}
 	watch := func(a app) *releases {
 		return &releases{dir: cfg.releasesDir, app: a, log: log, stamp: "unread"}
 	}
-	return &server{cfg: cfg, log: log, probe: watch(probeApp), launcher: watch(launcherApp), reports: reports, failures: newFailureLimiter()}, nil
+	return &server{cfg: cfg, log: log, probe: watch(probeApp), launcher: watch(launcherApp), reports: reports, failures: newFailureLimiter(), credentials: credentials, pairings: newPairings(cfg.authentik, credentials, log)}, nil
 }
 
 func (s *server) routes() http.Handler {
@@ -52,6 +59,10 @@ func (s *server) routes() http.Handler {
 	mux.Handle("GET /v1/launcher/apk/{versionCode}", s.device(s.launcher.handleAPK))
 	mux.Handle("GET /v1/reports/{sha256}", s.device(s.handleReceived))
 	mux.Handle("PUT /v1/reports/{sha256}", s.device(s.handleUpload))
+	mux.HandleFunc("POST /v1/pairing", s.handleStartPairing)
+	mux.HandleFunc("GET /v1/pairing", s.handlePairing)
+	mux.HandleFunc("POST /v1/passphrase", s.handlePassphrase)
+	mux.HandleFunc("DELETE /v1/credential", s.handleDisconnect)
 	return s.peers(mux)
 }
 
@@ -69,7 +80,8 @@ func (s *server) peers(next http.Handler) http.Handler {
 	})
 }
 
-// device requires the device key. Repeated failures from one client are refused before the key is even checked.
+// device requires the credential of a connected car, or a device key. Repeated failures from one client are refused
+// before the credential is even checked.
 func (s *server) device(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		client := s.clientIP(r)
@@ -78,28 +90,40 @@ func (s *server) device(next http.HandlerFunc) http.Handler {
 			writeError(w, http.StatusTooManyRequests, "too many failed attempts")
 			return
 		}
-		if !s.validKey(r.Header.Get("Authorization")) {
+		known, refused := s.authenticate(bearer(r))
+		if !known {
 			s.failures.add(client)
-			s.log.Warn("rejected device key", "client", client, "path", r.URL.Path)
+			refused = "unauthorized"
+		}
+		if refused != "" {
+			s.log.Warn("rejected credential", "client", client, "path", r.URL.Path, "reason", refused)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="car-probe"`)
-			writeError(w, http.StatusUnauthorized, "unauthorized")
+			writeError(w, http.StatusUnauthorized, refused)
 			return
 		}
 		next(w, r)
 	})
 }
 
-func (s *server) validKey(header string) bool {
-	key, ok := strings.CutPrefix(header, "Bearer ")
-	if !ok || key == "" {
-		return false
+func bearer(r *http.Request) string {
+	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return key
+}
+
+// authenticate reports whether the server knows the credential, and if so, why it is refused at the moment.
+func (s *server) authenticate(key string) (known bool, refused string) {
+	if key == "" {
+		return false, ""
 	}
-	sum := sha256.Sum256([]byte(key))
+	hash := hashKey(key)
 	valid := 0
 	for _, h := range s.cfg.keyHashes {
-		valid |= subtle.ConstantTimeCompare(sum[:], h)
+		valid |= subtle.ConstantTimeCompare(hash, h)
 	}
-	return valid == 1
+	if valid == 1 {
+		return true, ""
+	}
+	return s.credentials.check(hash)
 }
 
 // clientIP is the address used for rate limits and logs: the proxy's X-Real-IP when the request came through an

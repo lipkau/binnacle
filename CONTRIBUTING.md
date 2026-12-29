@@ -19,7 +19,8 @@ Point `JAVA_HOME` and `ANDROID_HOME` at them, or set `CAR_TOOLS` to a folder hol
 - `launcher/compile.sh`, `launcher/test/run-tests.sh` and `launcher/build.sh` do the same for the launcher, through Car Probe's scripts and with its key.
   The signed APK is `launcher/dist/binnacle.apk`; `launcher/README.md` says how to install it.
   With `SCREENSHOTS=<folder>`, the launcher's tests also save its screens there as PNG files.
-  After changing a screen, run them with `SCREENSHOTS=$PWD/launcher/screenshots` and commit the pictures that `launcher/README.md` shows.
+  Car Probe's tests save the screen with the QR code as `connect.png` in the same way.
+  After changing a screen of the launcher, run them with `SCREENSHOTS=$PWD/launcher/screenshots` and commit the pictures that `launcher/README.md` shows.
 - `probe/release.sh "<notes>"` and `launcher/release.sh "<notes>"` build the committed source and offer it to the unit (see
   [Offering a build to the unit](#offering-a-build-to-the-unit)).
 
@@ -78,13 +79,13 @@ Car Probe 2.0 is `net.lipkau.binnacle.probe`; earlier versions were `app.carprob
 apps, so the old one can't update to 2.0, and the move happens once, by hand:
 
 1. Deploy a probe server from `ghcr.io/lipkau/binnacle`. Servers from `ghcr.io/lipkau/dynavin` offer updates only for
-   `app.carprobe.dynavin`. Uploads work the same with both, with the same device key.
+   `app.carprobe.dynavin`.
 2. In the old Car Probe, upload every report that is still waiting. They stay with the old app.
 3. Run `probe/build.sh` and copy `probe/dist/car-probe.apk` and `probe/usb-stick/INSTALL.txt` to a USB stick. Install
    it on the unit as INSTALL.txt says. Both apps are installed side by side now, both called Car Probe; step 1 shows
    the version.
 4. In Car Probe 2.0, set everything up again: restricted settings and notification access, "install unknown apps",
-   and the device key. Upload a report.
+   and connect it in step 1. Upload a report.
 5. Uninstall the old Car Probe from its own step 1: "Open Car Probe app info", then Uninstall.
 6. Run `probe/release.sh` for the next 2.x build. Until then the releases folder still describes the old app, and the
    server offers no update.
@@ -97,6 +98,9 @@ The server is Go with only the standard library, in `server/`.
 cd server
 gofmt -l . && go vet ./... && go test ./...
 ```
+
+The tests run against a fake Authentik in `authentik_test.go`, which follows the source of authentik 2026.11: rotation of refresh tokens, the grace period for reusing one, and the errors.
+[`docs/adr`](docs/adr) records the choices that a later change shouldn't undo without knowing the reasons.
 
 Set `CAR_PROBE_APK` to a signed APK to check the certificate parser against it.
 

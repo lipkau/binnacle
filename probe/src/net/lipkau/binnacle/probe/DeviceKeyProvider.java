@@ -11,7 +11,7 @@ import android.os.Bundle;
 import net.lipkau.binnacle.shared.DeviceKey;
 
 /**
- * Hands the device key to the launcher, and to no app that isn't signed with Car Probe's own certificate. It checks
+ * Hands this car's credential to the launcher, and to no app that isn't signed with Car Probe's own certificate. It checks
  * that itself instead of declaring a signature permission: Android grants one only if the app declaring it was
  * installed first, and the launcher may be there before the Car Probe that has this provider.
  */

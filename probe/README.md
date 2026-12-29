@@ -10,6 +10,12 @@ names, the state of the unit's Wi-Fi (without network names), and the connected 
 mobile network name as the unit receives them. Bluetooth addresses are shortened, and serial numbers, subscriber numbers,
 notification texts and messages are left out.
 
+While recording, the timeline also notes when the unit changes one of its own settings, such as the station name, the speed or the setup of the buttons.
+Each entry says whether Android announced the change or Car Probe found it by looking, because that decides how a launcher can follow the station.
+Text in settings about phones or calls is left out.
+Step 6 asks for one button press at a time and shows what reached Car Probe, and step 11 repeats that for the extra button with each home app.
+For a Bluetooth call the timeline has its direction, when it was answered and ended, and the last button seen before that, but never the number.
+
 For call quality, the report lists the unit's microphones and its audio configuration files, and records which input
 calls and voice control use and whether a call uses wideband speech. The optional microphone level test in step 8 needs
 the microphone permission. It keeps only numbers per microphone: levels, clipping and how the sound spreads over

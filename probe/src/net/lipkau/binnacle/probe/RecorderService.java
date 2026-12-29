@@ -69,6 +69,14 @@ public final class RecorderService extends Service {
     private static final long POLL_MS = 2000;
     private static final long BOOT_LOOKBACK_MS = 10 * 60 * 1000;
     private static final int ACTIONS_PER_RECEIVER = 200;
+    private static final String BUTTON_PREFIX = "dynavin.intent.action.";
+    private static final String BUTTON_ACTION = BUTTON_PREFIX + "KeyEvent";
+    /** Broadcasts seen on the unit. Listened for even before a scan. */
+    private static final List<String> KNOWN_ACTIONS = java.util.Arrays.asList(BUTTON_ACTION, BUTTON_ACTION + "_Simulator",
+            BUTTON_PREFIX + "REVERSE_ON", BUTTON_PREFIX + "REVERSE_OFF", "com.zjinnova.zlink");
+    /** AOSP's BluetoothHeadsetClient, which the SDK hides. */
+    private static final String CALL_CHANGED = "android.bluetooth.headsetclient.profile.action.AG_CALL_CHANGED";
+    private static final String EXTRA_CALL = "android.bluetooth.headsetclient.extra.CALL";
     private static final int[] PROFILES = {1, 2, 4, 5, 11, 12, 16, 17, 18};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -80,6 +88,7 @@ public final class RecorderService extends Service {
     private final SparseArray<BluetoothProfile> proxies = new SparseArray<>();
     private final SparseArray<String> profileState = new SparseArray<>();
     private MediaWatcher media;
+    private SettingsWatch settings;
     private AudioManager audio;
     private AudioManager.AudioPlaybackCallback playbackCallback;
     private AudioDeviceCallback deviceCallback;
@@ -122,9 +131,11 @@ public final class RecorderService extends Service {
         }
         audio = getSystemService(AudioManager.class);
         media = new MediaWatcher(this, handler);
+        settings = new SettingsWatch(this);
         lastUsage = System.currentTimeMillis() - 60_000;
         safe("system receiver", this::registerSystemReceivers);
         safe("vendor receiver", this::registerVendorReceivers);
+        safe("settings", settings::start);
         safe("audio", this::registerAudio);
         safe("network", this::registerNetwork);
         safe("camera", () -> cameraCallback = Cameras.watch(this, handler));
@@ -201,6 +212,7 @@ public final class RecorderService extends Service {
         receivers.clear();
         unregisterVendorReceivers();
         safe("media", media::detach);
+        safe("settings", settings::stop);
         if (playbackCallback != null) safe("audio", () -> audio.unregisterAudioPlaybackCallback(playbackCallback));
         if (deviceCallback != null) safe("audio", () -> audio.unregisterAudioDeviceCallback(deviceCallback));
         if (recordingCallback != null) safe("audio", () -> audio.unregisterAudioRecordingCallback(recordingCallback));
@@ -240,6 +252,10 @@ public final class RecorderService extends Service {
     String sessionSummary(String radioPackage) {
         MediaController c = media.pick(radioPackage);
         return c == null ? null : c.getPackageName();
+    }
+
+    String setting(String key) {
+        return settings.value(key);
     }
 
     String otherSessions() {
@@ -367,6 +383,11 @@ public final class RecorderService extends Service {
         for (String action : actions) f.addAction(action);
         receivers.add(register("SYSTEM", f));
 
+        // Whether a call came in or went out and when it was answered. The polled audio mode knows neither.
+        IntentFilter calls = new IntentFilter(CALL_CHANGED);
+        calls.addAction(android.telephony.TelephonyManager.ACTION_PHONE_STATE_CHANGED);
+        receivers.add(register("CALL", calls));
+
         IntentFilter storage = new IntentFilter();
         storage.addAction(Intent.ACTION_MEDIA_MOUNTED);
         storage.addAction(Intent.ACTION_MEDIA_UNMOUNTED);
@@ -379,8 +400,8 @@ public final class RecorderService extends Service {
     private void registerVendorReceivers() throws Exception {
         unregisterVendorReceivers();
         File file = new File(Report.dir(), Scan.ACTIONS_FILE);
-        if (!file.exists()) return;
-        TreeSet<String> actions = new TreeSet<>(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8));
+        TreeSet<String> actions = new TreeSet<>(KNOWN_ACTIONS);
+        if (file.exists()) actions.addAll(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8));
         IntentFilter filter = new IntentFilter();
         int inFilter = 0;
         for (String action : actions) {
@@ -414,7 +435,15 @@ public final class RecorderService extends Service {
                     if (d != null && "VENDOR".equals(category)) d.broadcast(intent);
                     return;
                 }
-                Report.event(category, Dump.intent(intent));
+                String action = String.valueOf(intent.getAction());
+                if (CALL_CHANGED.equals(action)) {
+                    Report.event(category, "bluetooth call " + Redact.call(String.valueOf((Object) intent.getParcelableExtra(EXTRA_CALL)))
+                            + ", " + Buttons.justBefore());
+                    return;
+                }
+                String text = Dump.intent(intent);
+                Report.event(category, text);
+                if (action.startsWith(BUTTON_ACTION)) Buttons.heard(text.substring(BUTTON_PREFIX.length()));
             }
         };
         if (Build.VERSION.SDK_INT >= 33) {

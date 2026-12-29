@@ -16,6 +16,10 @@ public final class LogicTest {
     public static void main(String[] args) throws Exception {
         check("mac masked", "XX:XX:XX:XX:EE:FF".equals(Redact.mac("AA:BB:CC:DD:EE:FF")));
         check("mac in text", Redact.text("dev 12-34-56-78-9a-bc ok").equals("dev XX:XX:XX:XX:9a:bc ok"));
+        check("mac masked after an underscore", "__ROOT__XX:XX:XX:XX:EE:FF/1".equals(Redact.mac("__ROOT__AA:BB:CC:DD:EE:FF/1")));
+        check("call without its number", "state=ACTIVE direction=incoming".equals(Redact.call(
+                "BluetoothHeadsetClientCall{mDevice: AA:BB:CC:DD:EE:FF, mId: 1, mState: ACTIVE, mNumber: 01701234567, mMultiParty: false, mOutgoing: false}")));
+        check("unknown call", "state=unknown direction=unknown".equals(Redact.call("null")));
         check("phone masked", Redact.text("call +49 170 1234567 now").equals("call <number> now"));
         check("frequency kept", Redact.text("freq 104.50 MHz").equals("freq 104.50 MHz"));
         check("bracketed number masked", Redact.text("from (069) 123-4567").equals("from <number>"));

@@ -51,19 +51,7 @@ volumes:
 3. Run `docker compose logs probe-server`.
    It says `listening` when the server runs.
    If it says `configuration` instead, its `error` names the setting to fix.
-4. Put a reverse proxy with a valid certificate in front, because the server itself speaks only HTTP and Car Probe only HTTPS.
-   Let it pass request bodies of `MAX_REPORT_MB` without buffering them, and send the visitor's address as `X-Real-IP`.
-   In nginx, these lines do that for the default of 256 MB:
-
-   ```nginx
-   client_max_body_size 260m;
-   proxy_request_buffering off;
-   proxy_set_header X-Real-IP $remote_addr;
-   ```
-
-5. Set `ALLOWED_PEERS` to the address the proxy connects from.
-   Without it, everyone behind the proxy counts as one visitor, and a stranger's failed attempts can lock out your car for an hour.
-   If the address is wrong, the log says `refused peer` with the right one.
+4. Put it [behind a reverse proxy](#behind-a-reverse-proxy).
 
 This server takes reports, but offers no updates.
 For those it needs the folder with the builds, mounted at `RELEASES_DIR`, and it offers only builds signed with the certificate that `server/releases.go` names.
@@ -71,6 +59,44 @@ Both apps have the address `https://probe.services.lipkau.net` built in, so a se
 The [setup guide](setup.md) covers both.
 The published image works with your own build of Car Probe for connecting and for reports.
 To offer updates of the apps or install the launcher, you also have to build the image yourself.
+
+## Behind a reverse proxy
+
+The server itself speaks only HTTP, and Car Probe only HTTPS, so it needs a reverse proxy with a valid certificate in front.
+The proxy has to pass request bodies of `MAX_REPORT_MB` without buffering them, and send the visitor's address as `X-Real-IP`.
+
+1. Point the proxy at the server.
+   For nginx on the same computer, not in a container, this goes into the `server` block of your host name, next to its certificate:
+
+   ```nginx
+   location / {
+       proxy_pass http://127.0.0.1:8080;
+       proxy_set_header X-Real-IP $remote_addr;
+       client_max_body_size 260m;
+       proxy_request_buffering off;
+   }
+   ```
+
+   The size fits the default of 256 MB.
+   A proxy on another computer or in a container can't reach `127.0.0.1` here: publish the port on an address that it can reach, and use that one in both places.
+
+2. Find out which address the proxy connects from, as the server sees it.
+   Docker can change it, so it is often not the proxy's own.
+   While `ALLOWED_PEERS` isn't set, send one request through the proxy and look at the log:
+
+   ```sh
+   curl https://probe.example.com/v1/update
+   docker compose logs probe-server
+   ```
+
+   The request answers `unauthorized`, and the log says `rejected credential` with that address as `client`.
+
+3. Set it in `probe-server.env`, for example `ALLOWED_PEERS=172.18.0.1`, and run `docker compose up -d`.
+   Without it, everyone behind the proxy counts as one visitor, and a stranger's failed attempts can lock out your car for an hour.
+
+4. Send the request again.
+   The log now has your own address as `client`.
+   If the request answers `forbidden` instead, the address is wrong, and the log says `refused peer` with the right one, followed by a port that you leave out.
 
 ## Configuration
 

@@ -15,11 +15,12 @@ You need:
   A unit that doesn't have them leaves those parts of the dashboard empty.
 - **A Linux computer** that is on whenever the car should reach it, with Git, Python 3 and Docker with Compose.
   Builds and server run on the same computer here.
-- **JDK 17 and the Android command-line tools**, from [Adoptium](https://adoptium.net/) and [Android Studio's download page](https://developer.android.com/studio#command-line-tools-only).
+- **JDK 17**, from [Adoptium](https://adoptium.net/) for example.
+- **The Android command-line tools**, from [Android Studio's download page](https://developer.android.com/studio#command-line-tools-only).
 - **A host name with a valid certificate**, such as `probe.example.com`, on a reverse proxy that the car can reach over the internet.
 - **A USB stick**, and internet for the unit: Wi-Fi or a phone's hotspot.
 
-Read [what hasn't been tested on the unit yet](../launcher/README.md#not-tested-on-the-unit-yet) first.
+Read first what hasn't been tested on the unit yet, in [the launcher](../launcher/README.md#not-tested-on-the-unit-yet) and in [Car Probe](../probe/README.md#not-tested-on-the-unit-yet).
 Neither app changes Dynavin's software, and installing the launcher leaves the home screen as it is.
 
 ## 1. Get the source and make it yours
@@ -32,15 +33,23 @@ Neither app changes Dynavin's software, and installing the launcher leaves the h
    cd binnacle
    ```
 
-2. Say where the JDK and the Android SDK are, and install the two SDK packages that the apps are built with:
+2. Make a folder for the Android SDK, such as `android-sdk` in your home folder.
+   The download of the command-line tools contains one folder, `cmdline-tools`.
+   Move what is in it to `cmdline-tools/latest` in the SDK folder, so that `cmdline-tools/latest/bin/sdkmanager` exists there.
+   [Google's page about `sdkmanager`](https://developer.android.com/tools/sdkmanager) has the same steps.
+
+3. Say where the JDK and the SDK are, and install the two SDK packages that the apps are built with.
+   Replace both paths with yours first:
 
    ```sh
-   export JAVA_HOME=<folder of the JDK>
-   export ANDROID_HOME=<folder of the Android SDK>
+   export JAVA_HOME="$HOME/jdk-17"
+   export ANDROID_HOME="$HOME/android-sdk"
    "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34"
    ```
 
-3. Make your signing key and a random password for it:
+   `sdkmanager` shows Google's license the first time; type `y` to accept it.
+
+4. Make your signing key and a random password for it:
 
    ```sh
    mkdir -p -m 700 probe/signing
@@ -53,7 +62,8 @@ Neither app changes Dynavin's software, and installing the launcher leaves the h
    Git ignores that folder.
    Keep a copy of both files in a safe place: without them you can't update the apps, only uninstall them and start again.
 
-4. Put your key's certificate and your server's address into the source, and commit that:
+5. Put your key's certificate and your server's address into the source, and commit that.
+   Replace `probe.example.com` with your host name first:
 
    ```sh
    cert=$("$JAVA_HOME/bin/keytool" -list -v -alias probe -keystore probe/signing/probe.keystore \
@@ -65,7 +75,6 @@ Neither app changes Dynavin's software, and installing the launcher leaves the h
    git commit -am "Use my own server and signing key"
    ```
 
-   Replace `probe.example.com` with your host name.
    The certificate's checksum isn't a secret.
 
 Leave the package names as they are: the apps, the scripts and the server all check them.
@@ -125,8 +134,8 @@ Keep that folder, because the next build's version number counts on from it.
    If it says `configuration`, its `error` names the setting to fix.
    If it says `release refused`, the certificate in `server/releases.go` isn't the one that signed the app.
 
-4. Put the reverse proxy in front, and set `ALLOWED_PEERS` in `probe-server.env`, as steps 4 and 5 of [Starting the server](server.md#starting-the-server) say.
-   Run `docker compose up -d` again after every change to that file.
+4. Put the reverse proxy in front, and tell the server its address with `ALLOWED_PEERS`.
+   [Behind a reverse proxy](server.md#behind-a-reverse-proxy) has the lines for nginx, and says how to find that address.
 
 5. Check it from outside your network, for example with a phone on mobile data.
    `https://probe.example.com/healthz` answers `ok`, and `https://probe.example.com/v1/update` answers `unauthorized`, because no car is connected yet.
@@ -135,11 +144,13 @@ Keep that folder, because the next build's version number counts on from it.
 
 ## 4. Install Car Probe
 
-1. Copy Car Probe and its installation guide to the USB stick:
+1. Copy Car Probe and its installation guide to the USB stick.
+   Replace the path in the first line with the folder where your computer shows the stick:
 
    ```sh
-   cp ~/car-probe-releases/car-probe-*.apk <folder of the stick>/car-probe.apk
-   cp probe/usb-stick/INSTALL.txt <folder of the stick>/
+   USB_STICK="/media/$USER/STICK"
+   cp ~/car-probe-releases/car-probe-*.apk "$USB_STICK/car-probe.apk"
+   cp probe/usb-stick/INSTALL.txt "$USB_STICK/"
    ```
 
 2. In the parked car, plug the stick into the unit, open the file manager and tap `car-probe.apk`.
@@ -192,7 +203,7 @@ launcher/release.sh "<what is new>"
 docker compose up -d --build
 ```
 
-The build scripts need `JAVA_HOME` and `ANDROID_HOME` as in step 1.
+In a new terminal, set `JAVA_HOME` and `ANDROID_HOME` first, as in part 1.
 The server offers the new builds at the next check, without a restart.
 
 On the unit:

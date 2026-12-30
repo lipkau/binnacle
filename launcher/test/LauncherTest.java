@@ -23,6 +23,8 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
@@ -630,6 +632,8 @@ public class LauncherTest {
         activity.nonLocalizedLabel = label;
         activity.exported = true;
         activity.applicationInfo = ai;
+        activity.icon = 1;
+        shadowOf(app.getPackageManager()).addDrawableResolution(pkg, activity.icon, placeholder());
         PackageInfo pi = new PackageInfo();
         pi.packageName = pkg;
         pi.applicationInfo = ai;
@@ -638,6 +642,16 @@ public class LauncherTest {
         IntentFilter launchable = new IntentFilter(Intent.ACTION_MAIN);
         launchable.addCategory(Intent.CATEGORY_LAUNCHER);
         shadowOf(app.getPackageManager()).addIntentFilterForActivity(new ComponentName(pkg, activity.name), launchable);
+    }
+
+    /** An icon of our own for the pictures in the README, instead of Android's default with its logo. */
+    private static Drawable placeholder() {
+        GradientDrawable icon = new GradientDrawable();
+        icon.setColor(0xFF1E3036);
+        icon.setStroke(3, 0xFFFFB347);
+        icon.setCornerRadius(18);
+        icon.setSize(84, 84);
+        return icon;
     }
 
     private static String text(Activity a, int id) {

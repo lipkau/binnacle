@@ -124,7 +124,8 @@ For a Bluetooth call the timeline has its direction, when it was answered and en
 ### After the unit slept
 
 The unit ends Car Probe when it goes to sleep.
-A recording then goes on by itself, if notification access is allowed in step 1, because Android brings Car Probe back for that.
+From 2.9 on, a recording is meant to go on by itself then, which [hasn't been tested on the unit yet](#not-tested-on-the-unit-yet).
+It does so if notification access is allowed in step 1, because Android brings Car Probe back for that.
 Otherwise it goes on when you open Car Probe.
 The timeline says how many seconds are missing and how Android says it ended Car Probe, and the app shows a gap of a minute or more at the top right.
 If Android refuses to let the recording go on, Car Probe says so in a notification.
@@ -160,6 +161,17 @@ Text from the unit, such as street names or messages, is left out, and so are va
 Raw data can still contain some, so keep reports private.
 Until the user taps "I'm parked", even after a restart, the timeline keeps only a few event types.
 Outside the drive file, positions and places are removed.
+
+## Not tested on the unit yet
+
+The unit last ran Car Probe 2.7.
+What came after that has run only on a simulated unit, in the tests:
+
+- **From 2.8:** installing the launcher from step 1.
+- **From 2.9:** going on with a recording by itself [after the unit slept](#after-the-unit-slept), and noting how much is missing.
+  Also the time and version of each answer, the entries for settings that keep changing, and leaving callers' names and numbers out of the settings in a report.
+
+The pictures above come from those tests too.
 
 ## Building it
 

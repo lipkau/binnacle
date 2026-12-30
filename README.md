@@ -34,8 +34,8 @@ Before you try it on yours:
   The [setup guide](docs/setup.md) takes you through it; you should be at home on a Linux command line and with Docker.
 - **The speed, the station and the favourites** come from settings that Dynavin's software writes.
   On a unit without them, the dashboard leaves those parts out.
-- **The launcher is new.**
-  Its page lists [what hasn't been tested on the unit yet](launcher/README.md#not-tested-on-the-unit-yet).
+- **Much of it is new.**
+  These lists say what hasn't been tested on the unit yet: [launcher](launcher/README.md#not-tested-on-the-unit-yet), [Car Probe](probe/README.md#not-tested-on-the-unit-yet).
 - **Dynavin's software stays as it is.**
   The launcher is an ordinary app until you make it the home screen yourself.
 

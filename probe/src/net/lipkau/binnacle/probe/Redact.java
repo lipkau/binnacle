@@ -52,11 +52,12 @@ final class Redact {
     private static final Pattern PHONE_KEY = Pattern.compile("(?i)phone|call");
     private static final Pattern PLAIN = Pattern.compile("true|false|-?\\d{0,6}");
     /**
-     * The caller's number as Car Probe 2.8 and earlier could write it in a drive: one line, only digits or one of
-     * {@link DriveFilter}'s markers, also for a number inside a text.
+     * The caller as Car Probe 2.8 and earlier could write it in a drive: digits, or one of {@link DriveFilter}'s markers.
      */
     private static final Pattern OLD_CALLER = Pattern.compile(
-            "(?m)^(\\d+\\tsetting/\\w+\\tDPhone_call_(?:name|number)(?:\\.\\w+)?\\t)(?!<(?:text|large|private|filled|empty)>$).+$");
+            "(?m)^(\\d+\\tsetting/\\w+\\tDPhone_call_(?:name|number)\\t)(?!<(?:text|large|private|filled|empty)>$).+$");
+    /** A number inside the caller's text, which had a line of its own. The word before it became part of the key. */
+    private static final Pattern OLD_CALLER_PART = Pattern.compile("(?m)^\\d+\\tsetting/\\w+\\tDPhone_call_(?:name|number)\\..*\\n?");
 
     static final String HIDDEN = "<redacted>";
     static final String FILLED = "<filled>";
@@ -112,7 +113,7 @@ final class Redact {
 
     /** Takes the caller out of a drive that an earlier version recorded. */
     static String oldCaller(String drive) {
-        return OLD_CALLER.matcher(drive).replaceAll("$1" + FILLED);
+        return OLD_CALLER.matcher(OLD_CALLER_PART.matcher(drive).replaceAll("")).replaceAll("$1" + FILLED);
     }
 
     /** True for keys whose text may be a message; see {@link #MESSAGE_KEY}. */

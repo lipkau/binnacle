@@ -624,7 +624,12 @@ public class SmokeTest {
         drive.start("test");
         Thread.sleep(500);
         drive.stop("test");
-        app.sendBroadcast(new Intent("dynavin.intent.action.KeyEvent").putExtra("DPhone_call_name", "Clara"));
+        ServiceController<RecorderService> service = Robolectric.buildService(RecorderService.class,
+                new Intent().putExtra("why", RecorderService.WHY_USER)).create().startCommand(0, 1);
+        app.sendBroadcast(new Intent("dynavin.intent.action.KeyEvent").putExtra("DPhone_call_name", "Clara").putExtra("keycode", 417));
+        idle();
+        service.destroy();
+        assertTrue("the broadcast was recorded", timeline().contains("DPhone_call_name=<redacted>, keycode=417"));
         File zip = Exporter.build(app, false);
         String settings = null;
         StringBuilder drives = new StringBuilder();
@@ -639,6 +644,48 @@ public class SmokeTest {
         assertTrue(settings, settings.contains("DPhone_call_name=<filled>\n"));
         assertTrue(settings, settings.contains("DPhone_call_number=<filled>\n") && settings.contains("DPhone_call_status=2\n"));
         assertTrue(drives.toString(), drives.toString().contains("\tDPhone_call_name\t<filled>") && drives.toString().contains("\tDPhone_call_status\t2"));
+        assertNoCrash();
+    }
+
+    @Test
+    public void aScanFromAnEarlierVersionIsNotPassedOn() throws Exception {
+        UnitSettings.values.clear();
+        UnitSettings.values.put("DPhone_call_name", "");
+        UnitSettings.values.put("volume_music", "5");
+        Robolectric.setupContentProvider(UnitSettings.class, "settings");
+        for (String caller : new String[] {"Alice", "<number> (Alice)", "<Alice>", "Bob\nAlice"}) {
+            Report.write(Scan.SETTINGS_FILE, "== system ==\nDPhone_call_name=" + caller + "\nvolume_music=4\n");
+            for (int save = 1; save <= 2; save++) {
+                try (ZipFile z = new ZipFile(Exporter.build(app, false))) {
+                    String settings = new String(z.getInputStream(z.getEntry(Scan.SETTINGS_FILE)).readAllBytes(), StandardCharsets.UTF_8);
+                    assertFalse(caller + ", save " + save, settings.contains("Alice"));
+                    assertTrue(settings, settings.contains("DPhone_call_name=<empty>\n") && settings.contains("volume_music=5\n"));
+                }
+            }
+        }
+        assertNoCrash();
+    }
+
+    @Test
+    public void aFileThatCannotBeCleanedStaysAndEndsTheSave() throws Exception {
+        String old = "5\tsetting/system\tDPhone_call_number\t[0,73,23]\n";
+        String name = Drive.FOLDER + "/drive-old.tsv";
+        Report.write(name, old);
+        File blocked = new File(app.getFilesDir(), "cleaned.tmp");
+        assertTrue(blocked.mkdir());
+        try {
+            Exporter.build(app, false);
+            throw new AssertionError("saved a file that wasn't cleaned");
+        } catch (IOException expected) {
+            assertEquals("the only copy is untouched", old, new String(Files.readAllBytes(new File(Report.dir(), name).toPath()), StandardCharsets.UTF_8));
+        }
+        assertEquals("no report", 0, Exporter.folder(app).listFiles((dir, n) -> n.endsWith(".zip")).length);
+        assertTrue(blocked.delete());
+        try (ZipFile z = new ZipFile(Exporter.build(app, false))) {
+            assertNull("no leftover in the report", z.getEntry("cleaned.tmp"));
+            assertEquals("5\tsetting/system\tDPhone_call_number\t<filled>\n",
+                    new String(z.getInputStream(z.getEntry(name)).readAllBytes(), StandardCharsets.UTF_8));
+        }
         assertNoCrash();
     }
 

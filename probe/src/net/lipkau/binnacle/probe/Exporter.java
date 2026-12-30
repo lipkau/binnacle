@@ -74,7 +74,7 @@ final class Exporter {
         File partial = new File(folder(c), "binnacle-probe-report-" + stamp + ".zip.part");
         // On the writer thread: events that arrive while zipping wait, instead of changing a file half-way through.
         Report.exclusive(() -> {
-            cleanOldFiles();
+            cleanOldFiles(c);
             try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(partial))) {
                 addTree(out, Report.dir(), "");
                 if (includeApks) addApks(c, out);
@@ -90,20 +90,32 @@ final class Exporter {
      * Files from earlier versions stay in the report. Up to 2.6 they could have the phones' full Bluetooth addresses, and
      * up to 2.8 the caller of a call during a scan or a drive. Up to 2.8, answers had no date.
      */
-    private static void cleanOldFiles() throws IOException {
-        rewrite(new File(Report.dir(), MediaBrowse.FILE), Redact::mac);
-        rewrite(new File(Report.dir(), "settings.txt"), Redact::oldCaller);
+    private static void cleanOldFiles(Context c) throws IOException {
+        rewrite(c, new File(Report.dir(), MediaBrowse.FILE), Redact::mac);
+        // The caller's name could be any text there, over several lines, so an old file can't be cleaned, only replaced.
+        rewrite(c, new File(Report.dir(), Scan.SETTINGS_FILE), old -> old.startsWith(Scan.WITHOUT_CALLER) ? old : Scan.settings(c));
         File[] drives = new File(Report.dir(), Drive.FOLDER).listFiles();
-        if (drives != null) for (File drive : drives) rewrite(drive, Redact::oldCaller);
-        rewrite(new File(Report.dir(), Answers.FILE), Answers::markOld);
+        if (drives != null) for (File drive : drives) rewrite(c, drive, Redact::oldCaller);
+        rewrite(c, new File(Report.dir(), Answers.FILE), Answers::markOld);
     }
 
-    private static void rewrite(File file, java.util.function.UnaryOperator<String> change) throws IOException {
+    /**
+     * Replaces the file in one step, because it may be the only copy: the unit can end the app or lose power at any time.
+     * A failure ends the save, so that nothing leaves the unit uncleaned.
+     */
+    private static void rewrite(Context c, File file, java.util.function.UnaryOperator<String> change) throws IOException {
         if (!file.exists()) return;
         java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
         String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), utf8);
         String changed = change.apply(text);
-        if (!changed.equals(text)) java.nio.file.Files.write(file.toPath(), changed.getBytes(utf8));
+        if (changed.equals(text)) return;
+        // Next to the report folder, so that a leftover never gets into a report.
+        File cleaned = new File(c.getFilesDir(), "cleaned.tmp");
+        try (FileOutputStream out = new FileOutputStream(cleaned)) {
+            out.write(changed.getBytes(utf8));
+            out.getFD().sync();
+        }
+        java.nio.file.Files.move(cleaned.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }
 
     private interface Collector {

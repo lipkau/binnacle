@@ -36,10 +36,14 @@ public final class LogicTest {
         check("station setting kept", "hr3".equals(Redact.setting("DSetting_Menu_dab_title", "hr3")));
         check("bearing hidden", Redact.HIDDEN.equals(Redact.setting("DSetting_GPS_bearing", "12.5")));
         check("caller in a broadcast hidden", "<redacted>".equals(Redact.value("DPhone_call_name", "Anna")) && Redact.sensitiveKey("callNumber"));
-        check("caller taken out of an old file", ("DPhone_call_name=<filled>\nDPhone_call_number=\nDPhone_call_status=2\n"
-                + "5\tsetting/system\tDPhone_call_number\t<filled>\n5\tsetting/system\tDPhone_call_name\t<text>\n").equals(Redact.oldCaller(
-                "DPhone_call_name=Anna\nDPhone_call_number=\nDPhone_call_status=2\n"
-                + "5\tsetting/system\tDPhone_call_number\t[0,73,23]\n5\tsetting/system\tDPhone_call_name\t<text>\n")));
+        for (String key : new String[] {"DPhone_call_number", "DPhone_call_name", "DPhone_call_name.x"}) {
+            String line = "5\tsetting/system\t" + key + "\t";
+            for (String old : new String[] {"[0,73,23]", "110", "<text>1", "<110>"}) {
+                check("caller taken out of an old drive: " + old, (line + "<filled>\n6\tgps\tlat\t1").equals(Redact.oldCaller(line + old + "\n6\tgps\tlat\t1")));
+            }
+            for (String marker : new String[] {"<text>", "<large>", "<empty>"}) check("marker kept", (line + marker).equals(Redact.oldCaller(line + marker)));
+        }
+        check("call status of an old drive kept", "5\tsetting/system\tDPhone_call_status\t2".equals(Redact.oldCaller("5\tsetting/system\tDPhone_call_status\t2")));
         // The Bluetooth AG_EVENT broadcast carries the phone's own number here.
         check("subscriber key redacted", "<redacted>".equals(Redact.value("android.bluetooth.headsetclient.extra.SUBSCRIBER_INFO", "anna")));
         check("message key redacted", "<redacted>".equals(Redact.value("msg_body", "hi")));

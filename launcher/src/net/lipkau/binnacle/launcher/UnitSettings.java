@@ -27,7 +27,7 @@ final class UnitSettings {
     private static final int FASTEST = 300;
     /**
      * Android doesn't announce a value that is written again unchanged, so a steady speed looks like a car that stopped
-     * sending it. On a recorded drive the longest pause while moving was 7.4 seconds.
+     * sending it. On a recorded drive the longest pause while moving was 7.4 seconds. At a longer stop the 0 goes away too.
      */
     static final long SPEED_EXPIRES_MS = 15_000;
 
@@ -36,6 +36,8 @@ final class UnitSettings {
     private final Runnable forgetSpeed = this::forgetSpeed;
     /** km/h, or UNKNOWN. */
     int speed = UNKNOWN;
+    /** Whether the unit has said what it plays since it woke or Binnacle started. */
+    private boolean playingAnnounced;
     Runnable onSpeed = () -> { };
     Runnable onRadio = () -> { };
 
@@ -45,16 +47,27 @@ final class UnitSettings {
 
     void start() {
         observe(this::readSpeed, SPEED);
-        observe(() -> onRadio.run(), PLAYING, FM_FAVOURITES, DAB_FAVOURITES);
-        // What was the speed before the unit slept says nothing about now.
+        observe(() -> {
+            playingAnnounced = true;
+            onRadio.run();
+        }, PLAYING);
+        observe(() -> onRadio.run(), FM_FAVOURITES, DAB_FAVOURITES);
+        // What was before the unit slept says nothing about now.
         context.registerReceiver(new BroadcastReceiver() {
-            @Override public void onReceive(Context context, Intent intent) { forgetSpeed(); }
+            @Override public void onReceive(Context context, Intent intent) {
+                playingAnnounced = false;
+                forgetSpeed();
+                onRadio.run();
+            }
         }, new IntentFilter(Intent.ACTION_SCREEN_OFF));
     }
 
-    /** What the unit says it plays, or null when it doesn't say. */
-    Tuner tuner() {
-        return Tuner.parse(get(PLAYING));
+    /**
+     * What the unit says it plays, or null when it doesn't say. A text from before the unit slept or Binnacle started counts
+     * only while the radio has a media session: it had one on the unit whenever it played, and none during a call.
+     */
+    Tuner tuner(boolean radioHasSession) {
+        return playingAnnounced || radioHasSession ? Tuner.parse(get(PLAYING)) : null;
     }
 
     /** The unit keeps one list for each band. The one for AM has never been seen filled, so it isn't read. */
@@ -73,8 +86,7 @@ final class UnitSettings {
         }
         handler.removeCallbacks(forgetSpeed);
         speed = now < 0 || now > FASTEST ? UNKNOWN : now;
-        // A parked car stays at 0 for as long as it likes.
-        if (speed > 0) handler.postDelayed(forgetSpeed, SPEED_EXPIRES_MS);
+        if (speed != UNKNOWN) handler.postDelayed(forgetSpeed, SPEED_EXPIRES_MS);
         onSpeed.run();
     }
 

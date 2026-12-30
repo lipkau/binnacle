@@ -16,10 +16,7 @@ import android.media.session.MediaController;
 import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Bundle;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
 import android.text.TextUtils;
-import android.text.style.ForegroundColorSpan;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
@@ -104,7 +101,7 @@ public final class HomeActivity extends Activity {
     private void showPlaying() {
         ComponentName radio = Apps.get(this, Apps.Role.RADIO);
         String radioPackage = radio == null ? null : radio.getPackageName();
-        Tuner tuner = app.unit.tuner();
+        Tuner tuner = app.unit.tuner(app.media.has(radioPackage));
         playing = app.media.current(radioPackage, tuner);
         boolean isRadio = playing == null || playing.getPackageName().equals(radioPackage);
         MediaMetadata metadata = playing == null ? null : playing.getMetadata();
@@ -114,14 +111,19 @@ public final class HomeActivity extends Activity {
                 : isRadio ? getString(R.string.radio) : label(playing.getPackageName());
         CharSequence title = about == null ? null : about.getTitle();
         CharSequence subtitle = about == null ? null : about.getSubtitle();
-        if (band != null && TextUtils.isEmpty(title)) title = tuner.station;
-        else if (playing == null && band == null) subtitle = getString(R.string.open_radio);
+        if (band != null) {
+            // The band and the station from one source: the session can still be at the station before.
+            if (!TextUtils.equals(title, tuner.station)) subtitle = null;
+            title = tuner.station;
+        } else if (playing == null) {
+            subtitle = getString(R.string.open_radio);
+        }
 
         // Without a title the source takes its place, instead of standing above an empty line.
         text(R.id.source, TextUtils.isEmpty(title) ? null : source);
         text(R.id.title, TextUtils.isEmpty(title) ? source : title);
         text(R.id.subtitle, subtitle);
-        text(R.id.favourites, favourites(band == null ? Collections.emptyList() : app.unit.favourites(band), title));
+        ((FavouritesView) findViewById(R.id.favourites)).show(band == null ? Collections.emptyList() : app.unit.favourites(band), title);
 
         show(R.id.previous, playing != null && Media.can(playing, PlaybackState.ACTION_SKIP_TO_PREVIOUS));
         show(R.id.next, playing != null && Media.can(playing, PlaybackState.ACTION_SKIP_TO_NEXT));
@@ -133,19 +135,6 @@ public final class HomeActivity extends Activity {
         show(R.id.play_pause, radio != null && !isRadio && Media.can(playing, action | PlaybackState.ACTION_PLAY_PAUSE));
         playPause.setImageResource(pause ? R.drawable.ic_pause : R.drawable.ic_play);
         playPause.setContentDescription(getString(pause ? R.string.pause : R.string.play));
-    }
-
-    /** One line of text that wraps between the stations. The one playing is lit, unless two have its name. */
-    private CharSequence favourites(List<String> stations, CharSequence playing) {
-        SpannableStringBuilder line = new SpannableStringBuilder();
-        for (String station : stations) {
-            if (line.length() > 0) line.append("   ");
-            int start = line.length();
-            line.append(station.replace(' ', '\u00a0'));
-            if (!station.contentEquals(playing == null ? "" : playing) || Collections.frequency(stations, station) > 1) continue;
-            line.setSpan(new ForegroundColorSpan(getColor(R.color.brass)), start, line.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        return line;
     }
 
     private void showPhones() {

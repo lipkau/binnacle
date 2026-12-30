@@ -91,6 +91,12 @@ final class Media {
         return null;
     }
 
+    /** Whether this app has a media session now. */
+    boolean has(String pkg) {
+        for (MediaController c : sessions) if (c.getPackageName().equals(pkg)) return true;
+        return false;
+    }
+
     static boolean isPlaying(MediaController c) {
         PlaybackState state = c.getPlaybackState();
         if (state == null) return false;

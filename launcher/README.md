@@ -29,11 +29,11 @@ The speed, the station with its band and the favourites come from the settings i
 Without them, or if Binnacle can't read one, that part is left out:
 
 - **Speed:** it appears with the first change after the unit wakes, so it can be missing until the car moves.
-  The unit announces only changes, so a speed other than 0 disappears after 15 seconds without one.
-  That can also happen at a very steady speed.
+  The unit announces only changes, so the speed disappears after 15 seconds without one: at a longer stop, and sometimes at a very steady speed.
+- **Station:** what the unit wrote before it slept counts only once the radio is running again.
 - **Favourites:** next and previous step through these, for FM and DAB each.
   A saved FM station without a name shows its frequency.
-  Two lines fit; the rest is cut off.
+  Three lines fit; a longer list starts further on, so that the station playing stays visible.
 
 Anything else the unit doesn't send is left out too: a phone without a known signal or battery shows only its name.
 "Finish setup" appears at the top right until both permissions are allowed:

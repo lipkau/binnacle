@@ -30,6 +30,7 @@ import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.Layout;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.view.View;
@@ -150,6 +151,62 @@ public class LauncherTest {
     }
 
     @Test
+    public void takesTheBandAndTheStationFromOneSource() throws Exception {
+        allow();
+        session("com.vendor.radio", PlaybackState.STATE_PLAYING, SKIP, "Radio Alto", "Evening show");
+        plays("FM", "Radio Alto");
+        Activity home = home();
+        assertEquals("Evening show", text(home, R.id.subtitle));
+        // The session is still at the station before.
+        plays("Dab", "Harbour");
+        assertEquals("DAB radio", text(home, R.id.source));
+        assertEquals("Harbour", text(home, R.id.title));
+        gone(home, R.id.subtitle);
+        plays("Dab", "");
+        assertEquals("DAB radio", text(home, R.id.title));
+        gone(home, R.id.source, R.id.subtitle);
+    }
+
+    @Test
+    public void showsAStationFromBeforeTheSleepOnlyWhileTheRadioRuns() throws Exception {
+        allow();
+        set(UnitSettings.FM_FAVOURITES, fm(105, "Radio Alto"));
+        plays("FM", "Radio Alto");
+        Activity home = home();
+        assertEquals("Radio Alto", text(home, R.id.title));
+        app.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+        idle();
+        assertEquals("Radio", text(home, R.id.title));
+        gone(home, R.id.source, R.id.favourites);
+        // A saved station says nothing about what plays.
+        set(UnitSettings.FM_FAVOURITES, fm(105, "Radio Alto") + fm(184, ""));
+        gone(home, R.id.source, R.id.favourites);
+
+        session("com.vendor.radio", PlaybackState.STATE_NONE, 0, null, null);
+        assertEquals("Radio Alto", text(home, R.id.title));
+        assertEquals("Radio Alto", lit(home));
+    }
+
+    @Test
+    public void keepsTheStationPlayingVisibleInALongList() throws Exception {
+        allow();
+        session("com.vendor.radio", PlaybackState.STATE_PLAYING, SKIP, null, null);
+        StringBuilder saved = new StringBuilder();
+        for (int i = 0; i < 30; i++) saved.append(fm(i, "Station " + i));
+        set(UnitSettings.FM_FAVOURITES, saved.toString());
+        Activity home = home();
+        for (int i = 0; i < 30; i++) {
+            plays("FM", "Station " + i);
+            assertEquals("Station " + i, lit(home));
+            assertTrue(visible(home), Arrays.asList(visible(home).split(" +")).contains("Station~" + i));
+        }
+        assertEquals(View.VISIBLE, home.findViewById(R.id.next).getVisibility());
+        // Nothing to follow: from the start.
+        plays("FM", "Elsewhere");
+        assertTrue(visible(home), visible(home).startsWith("Station~0 "));
+    }
+
+    @Test
     public void showsNoStationWhileSomethingElsePlays() throws Exception {
         allow();
         session("com.vendor.radio", PlaybackState.STATE_NONE, 0, null, null);
@@ -222,8 +279,8 @@ public class LauncherTest {
 
         set(UnitSettings.SPEED, "0");
         assertTrue(dial(home), dial(home).endsWith(", 0 km/h"));
-        pass(10 * UnitSettings.SPEED_EXPIRES_MS);
-        assertTrue(dial(home).endsWith(", 0 km/h"));
+        pass(UnitSettings.SPEED_EXPIRES_MS);
+        assertFalse(dial(home).contains("km/h"));
 
         set(UnitSettings.SPEED, "49");
         pass(UnitSettings.SPEED_EXPIRES_MS - 1);
@@ -447,13 +504,25 @@ public class LauncherTest {
     }
 
     private static List<String> favourites(Activity home) {
-        return Arrays.asList(text(home, R.id.favourites).replace('\u00a0', '~').split(" +")).stream()
+        return Arrays.asList(visible(home).split(" +")).stream()
                 .map(name -> name.replace('~', ' ')).collect(Collectors.toList());
+    }
+
+    private static Layout layout(Activity home) {
+        return ((FavouritesView) home.findViewById(R.id.favourites)).layout;
+    }
+
+    /** The favourites up to where they are cut off, with ~ for the spaces inside a name. */
+    private static String visible(Activity home) {
+        Layout layout = layout(home);
+        int last = layout.getLineCount() - 1;
+        int end = layout.getEllipsisCount(last) == 0 ? layout.getText().length() : layout.getLineStart(last) + layout.getEllipsisStart(last);
+        return layout.getText().subSequence(0, end).toString().replace('\u00a0', '~');
     }
 
     /** The favourite marked as playing, or null. */
     private static String lit(Activity home) {
-        Spanned line = (Spanned) ((TextView) home.findViewById(R.id.favourites)).getText();
+        Spanned line = (Spanned) layout(home).getText();
         ForegroundColorSpan[] spans = line.getSpans(0, line.length(), ForegroundColorSpan.class);
         if (spans.length == 0) return null;
         return line.subSequence(line.getSpanStart(spans[0]), line.getSpanEnd(spans[0])).toString().replace('\u00a0', ' ');

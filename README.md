@@ -66,9 +66,14 @@ volumes:
    If the address is wrong, the log says `refused peer` with the right one.
 
 Car Probe has the server's address built in: `https://probe.services.lipkau.net`.
-For a server of your own, change `BASE` in [`Server.java`](shared/src/net/lipkau/binnacle/shared/Server.java) and build the app with your own signing key.
-`probe/build.sh` accepts only the key whose certificate `probe/tools.sh` names, and the server offers only updates signed with the one in `server/releases.go`, so put your certificate's SHA-256 in both and build your own image.
-[CONTRIBUTING.md](CONTRIBUTING.md#the-android-apps) covers building.
+For a server of your own, change `BASE` in [`Server.java`](shared/src/net/lipkau/binnacle/shared/Server.java) and build the app with your own signing key:
+
+1. Create a key with the alias `probe`, and put its certificate's SHA-256 in `probe/tools.sh`.
+   `probe/build.sh` accepts no other key.
+2. Build `probe/dist/car-probe.apk` as [CONTRIBUTING.md](CONTRIBUTING.md#the-android-apps) says, and install it from a USB stick as [`INSTALL.txt`](probe/usb-stick/INSTALL.txt) says.
+
+The published image works with that app for connecting and for reports.
+Only to offer updates of it from your server, put the certificate's SHA-256 in `server/releases.go` too and build your own image.
 
 ### Configuration
 
@@ -145,7 +150,8 @@ To connect a car takes your approval, so all they can do without it is use up th
 
 1. Choose a passphrase.
    It can be guessed over the internet, so take several random words rather than the minimum of 8 characters.
-2. On the server, set it in `probe-server.env` as plain text, in single quotes so that Compose changes nothing in it (the passphrase can't contain a `'` then):
+   Use only letters, digits and spaces: Compose gives some other characters, such as `'` and `\`, a meaning of their own.
+2. On the server, set it in `probe-server.env` as plain text, in single quotes:
 
    ```ini
    PASSPHRASE='<your passphrase>'
@@ -165,7 +171,7 @@ If step 1 says something else:
 - "This server has no passphrase.": the running container has no `PASSPHRASE`.
   Check the file and run `docker compose up -d` again.
 - "Too many wrong passphrases.": wait a day, or connect with your phone.
-  All addresses together get 30 wrong attempts a day, and one address 10.
+  All addresses together get 30 wrong attempts a day, and one address 10 (with IPv6, one /64 network).
 - "The server is too old for this.": update the image to `v1.3.0` or later.
 
 The passphrase is a second way in, independent of Authentik: whoever knows it can connect a car, whatever their account may do.
@@ -189,7 +195,8 @@ Without a working key, install the newer Car Probe from a USB stick, as [`INSTAL
 - Connected with a phone: take the account out of the group.
   It takes up to an hour.
 - Connected with the passphrase: change `PASSPHRASE` and run `docker compose up -d`.
-- All of them at once, for example when the unit is stolen: stop the container, delete `credentials.json` from `DATA_DIR` and start it again.
+- All of them at once, for example when the unit is stolen: stop the container, delete `credentials.json` from `DATA_DIR`, remove `DEVICE_KEY_SHA256` if it is still set, and run `docker compose up -d`.
+  An old device key isn't in that file, so deleting it alone would leave the key working.
 - A device key: remove its hash from `DEVICE_KEY_SHA256` and run `docker compose up -d`.
 
 ### Requests

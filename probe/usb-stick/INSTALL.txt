@@ -36,8 +36,9 @@ Car Probe: diagnostic app for the Dynavin
    If the stick does not show up or saving fails, tap "Choose the USB stick again".
    Last resort: a copy is in the unit's Download folder; copy it to the stick with the file manager.
 6. To send the report over the internet instead: connect the Dynavin to Wi-Fi while parked,
-   and connect the car in step 1 once: tap "connect with your phone", scan the code and
-   approve it on the phone, or tap "use the passphrase". When step 1 says Connected,
+   and connect the car in step 1 once: tap "I'm parked: connect with your phone", scan the
+   code and approve it on the phone. Or tap "I'm parked: use the passphrase" and type the
+   passphrase that is set on the server, exactly as it is there. When step 1 says Connected,
    Car Probe uploads saved reports of up to 25 MB by itself whenever the Dynavin has
    internet, also over your phone's hotspot. For a larger one, tap "Upload now" in step 13.
    You can drive off meanwhile: it continues where it stopped. During a drive recording

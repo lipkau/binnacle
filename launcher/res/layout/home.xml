@@ -85,6 +85,13 @@
                 <ImageButton android:id="@+id/previous" style="@style/Control" android:contentDescription="@string/previous" android:src="@drawable/ic_previous" />
                 <ImageButton android:id="@+id/play_pause" style="@style/Control" />
                 <ImageButton android:id="@+id/next" style="@style/Control" android:contentDescription="@string/next" android:src="@drawable/ic_next" />
+                <net.lipkau.binnacle.launcher.FavouritesView
+                    android:id="@+id/favourites"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

@@ -12,16 +12,24 @@ import android.view.View;
 import java.util.Calendar;
 import java.util.Locale;
 
-/** The time on a compass card: the lit ticks are the minutes, the needle is the hour. */
+/** The time on a compass card, with the speed below it: the lit ticks are the minutes, the needle is the hour. */
 public final class DialView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path needle = new Path();
     private final Typeface light = Typeface.create("sans-serif-light", Typeface.NORMAL);
 
+    private int speed = UnitSettings.UNKNOWN;
+
     public DialView(Context context, AttributeSet attributes) {
         super(context, attributes);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setFontFeatureSettings("tnum");
+    }
+
+    /** km/h, or UnitSettings.UNKNOWN to leave it out. */
+    void showSpeed(int speed) {
+        this.speed = speed;
+        invalidate();
     }
 
     @Override
@@ -60,7 +68,26 @@ public final class DialView extends View {
         paint.setColor(getContext().getColor(R.color.mist));
         paint.setTextSize(r * 0.12f);
         canvas.drawText(date(now), x, y + r * 0.36f, paint);
-        setContentDescription(time(now) + ", " + date(now));
+        String description = time(now) + ", " + date(now);
+        if (speed != UnitSettings.UNKNOWN) {
+            drawSpeed(canvas, x, y + r * 0.67f, r);
+            description += ", " + getContext().getString(R.string.speed, speed);
+        }
+        setContentDescription(description);
+    }
+
+    /** The number stays centred, so that it doesn't move while its digits change. */
+    private void drawSpeed(Canvas canvas, float x, float y, float r) {
+        String number = String.valueOf(speed);
+        paint.setColor(getContext().getColor(R.color.chalk));
+        paint.setTextSize(r * 0.28f);
+        canvas.drawText(number, x, y, paint);
+        float right = x + paint.measureText(number) / 2;
+        paint.setColor(getContext().getColor(R.color.mist));
+        paint.setTextSize(r * 0.12f);
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(getContext().getString(R.string.speed_unit), right + r * 0.05f, y, paint);
+        paint.setTextAlign(Paint.Align.CENTER);
     }
 
     private String time(Calendar now) {

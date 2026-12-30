@@ -1,6 +1,6 @@
 # Binnacle
 
-The dashboard: one screen with the time, what is playing, the connected phones and the way into the other apps.
+The dashboard: one screen with the time, the speed, what is playing, the connected phones and the way into the other apps.
 
 The pictures show example data on a simulated unit.
 
@@ -8,23 +8,34 @@ The pictures show example data on a simulated unit.
 
 ![The dashboard with the radio playing and two phones connected](screenshots/radio.png)
 
-| Area                   | Shows                                                                                             | A tap                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Compass card           | The time and date. The lit ticks are the minutes, the needle is the hour.                         | Does nothing.                                                                 |
-| Now playing            | The app's name in amber, then the station or track, then the artist or radio text.                | Opens the app that plays, or the radio when nothing does.                     |
-| Previous, next         | Only if the app offers them.                                                                      | Changes the station or track.                                                 |
-| Radio                  |                                                                                                   | Opens the radio app.                                                          |
-| Android Auto / CarPlay |                                                                                                   | Opens the phone link app.                                                     |
-| Phone                  | Each phone connected for calls: its name, its signal in five bars and its battery in five blocks. | Opens the phone app.                                                          |
-| Apps                   |                                                                                                   | Opens the list of all apps.                                                   |
-| Wi-Fi                  | At the top right.                                                                                 | Opens Android's Wi-Fi panel, or its settings screen if the unit has no panel. |
+| Area                   | Shows                                                                                                  | A tap                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Compass card           | The time and date. The lit ticks are the minutes, the needle is the hour. Below them the speed.        | Does nothing.                                                                 |
+| Now playing            | The app's name or the radio's band in amber, then the station or track, then the artist or radio text. | Opens the app that plays, or the radio when nothing does.                     |
+| Favourites             | While the radio plays: the stations saved for its band, with the one playing in amber.                 | Does nothing.                                                                 |
+| Previous, next         | Only if the app offers them.                                                                           | Changes the station or track.                                                 |
+| Radio                  |                                                                                                        | Opens the radio app.                                                          |
+| Android Auto / CarPlay |                                                                                                        | Opens the phone link app.                                                     |
+| Phone                  | Each phone connected for calls: its name, its signal in five bars and its battery in five blocks.      | Opens the phone app.                                                          |
+| Apps                   |                                                                                                        | Opens the list of all apps.                                                   |
+| Wi-Fi                  | At the top right.                                                                                      | Opens Android's Wi-Fi panel, or its settings screen if the unit has no panel. |
 
 Whatever plays comes first, and the radio wins when both do.
 The radio never gets a pause button; other apps do, if they offer it:
 
 ![Music playing, with previous, pause and next](screenshots/music.png)
 
-Anything the unit doesn't send is left out: a phone without a known signal or battery shows only its name.
+The speed, the station with its band and the favourites come from the settings in which the Dynavin keeps them.
+Without them, or if Binnacle can't read one, that part is left out:
+
+- **Speed:** it appears with the first change after the unit wakes, so it can be missing until the car moves.
+  The unit announces only changes, so the speed disappears after 15 seconds without one: at a longer stop, and sometimes at a very steady speed.
+- **Station:** what the unit wrote before it slept counts only if the radio is running, on the same band, and names the same station.
+- **Favourites:** next and previous step through these, for FM and DAB each.
+  A saved FM station without a name shows its frequency.
+  Three lines fit; a longer list starts further on, so that the station playing stays visible.
+
+Anything else the unit doesn't send is left out too: a phone without a known signal or battery shows only its name.
 "Finish setup" appears at the top right until both permissions are allowed:
 
 ![The dashboard before setup, with nothing playing](screenshots/first-start.png)
@@ -85,7 +96,8 @@ When the server refuses the copy, for example after connecting the car again, Bi
 Binnacle uses only what Android offers every app, and leaves out what the unit doesn't send.
 These depend on what the Dynavin does:
 
-- **The station:** the radio app has to offer Android a media session.
+- **Speed, station and favourites:** the formats are known from Car Probe's reports, but not how the speed looks right after the unit wakes or when the car stops sending it.
+- **The station without Dynavin's home screen:** that app writes down what plays, so the station may be missing or old once Binnacle is the home screen.
 - **Signal and battery:** the unit has to pass on what the phone sends over Bluetooth hands-free.
   The phone sends changes, so after a start the levels can take a while to appear.
 - **As the home screen:** with another home app than Dynavin's, the display behind the steering wheel (MFA) lost the station and the directions.
@@ -95,8 +107,8 @@ These depend on what the Dynavin does:
 - **Updates:** getting the credential from Car Probe, and Android's installer replacing the running app.
   As the home screen, Binnacle should come back by itself.
 
-It doesn't open Android Auto or CarPlay by itself when a phone connects, and shows no drive data.
-Both wait for Car Probe's reports.
+It doesn't open Android Auto or CarPlay by itself when a phone connects.
+That waits for Car Probe's reports.
 
 ## Installing
 

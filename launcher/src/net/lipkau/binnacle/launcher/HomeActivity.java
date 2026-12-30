@@ -22,9 +22,10 @@ import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.TextView;
 
+import java.util.Collections;
 import java.util.List;
 
-/** The dashboard: the time, what is playing, the connected phones, and the way into the other apps. */
+/** The dashboard: the time, the speed, what is playing, the connected phones, and the way into the other apps. */
 public final class HomeActivity extends Activity {
     private BinnacleApp app;
     private MediaController playing;
@@ -70,10 +71,12 @@ public final class HomeActivity extends Activity {
         app.connect();
         app.media.onChange = this::showPlaying;
         app.phones.onChange = this::showPhones;
+        app.unit.onRadio = this::showPlaying;
+        app.unit.onSpeed = this::showSpeed;
         app.updates.attach(this, this::showUpdate);
         boolean ready = app.media.allowed() && app.phones.allowed();
         findViewById(R.id.finish_setup).setVisibility(ready ? View.GONE : View.VISIBLE);
-        findViewById(R.id.dial).invalidate();
+        showSpeed();
         showPlaying();
         showPhones();
         showUpdate();
@@ -85,26 +88,42 @@ public final class HomeActivity extends Activity {
         unregisterReceiver(clock);
         app.media.onChange = () -> { };
         app.phones.onChange = () -> { };
+        app.unit.onRadio = () -> { };
+        app.unit.onSpeed = () -> { };
         app.updates.detach(this);
         super.onStop();
+    }
+
+    private void showSpeed() {
+        ((DialView) findViewById(R.id.dial)).showSpeed(app.unit.speed);
     }
 
     private void showPlaying() {
         ComponentName radio = Apps.get(this, Apps.Role.RADIO);
         String radioPackage = radio == null ? null : radio.getPackageName();
-        playing = app.media.current(radioPackage);
+        Tuner tuner = app.unit.tuner(app.media.session(radioPackage));
+        playing = app.media.current(radioPackage, tuner);
         boolean isRadio = playing == null || playing.getPackageName().equals(radioPackage);
         MediaMetadata metadata = playing == null ? null : playing.getMetadata();
         MediaDescription about = metadata == null ? null : metadata.getDescription();
-        CharSequence source = isRadio ? getString(R.string.radio) : label(playing.getPackageName());
+        Tuner.Band band = isRadio && tuner != null ? tuner.band : null;
+        CharSequence source = band != null ? getString(R.string.radio_band, band.name())
+                : isRadio ? getString(R.string.radio) : label(playing.getPackageName());
         CharSequence title = about == null ? null : about.getTitle();
         CharSequence subtitle = about == null ? null : about.getSubtitle();
-        if (playing == null) subtitle = getString(R.string.open_radio);
+        if (band != null) {
+            // The band and the station from one source: the session can still be at the station before.
+            if (!TextUtils.equals(title, tuner.station)) subtitle = null;
+            title = tuner.station;
+        } else if (playing == null) {
+            subtitle = getString(R.string.open_radio);
+        }
 
         // Without a title the source takes its place, instead of standing above an empty line.
         text(R.id.source, TextUtils.isEmpty(title) ? null : source);
         text(R.id.title, TextUtils.isEmpty(title) ? source : title);
         text(R.id.subtitle, subtitle);
+        ((FavouritesView) findViewById(R.id.favourites)).show(band == null ? Collections.emptyList() : app.unit.favourites(band), title);
 
         show(R.id.previous, playing != null && Media.can(playing, PlaybackState.ACTION_SKIP_TO_PREVIOUS));
         show(R.id.next, playing != null && Media.can(playing, PlaybackState.ACTION_SKIP_TO_NEXT));

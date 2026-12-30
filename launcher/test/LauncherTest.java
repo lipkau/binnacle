@@ -182,9 +182,59 @@ public class LauncherTest {
         set(UnitSettings.FM_FAVOURITES, fm(105, "Radio Alto") + fm(184, ""));
         gone(home, R.id.source, R.id.favourites);
 
-        session("com.vendor.radio", PlaybackState.STATE_NONE, 0, null, null);
-        assertEquals("Radio Alto", text(home, R.id.title));
+        // The radio runs, but that alone doesn't say that it plays this station.
+        MediaController radio = session("com.vendor.radio", PlaybackState.STATE_NONE, 0, null, null);
+        assertEquals("Radio", text(home, R.id.title));
+        set(UnitSettings.RADIO_BAND, "1");
+        set(UnitSettings.RADIO_STATION, "Radio Alto");
+        assertEquals("FM radio", text(home, R.id.source));
         assertEquals("Radio Alto", lit(home));
+        set(UnitSettings.RADIO_STATION, "105.9MHZ");
+        assertEquals("Radio", text(home, R.id.title));
+        set(UnitSettings.RADIO_STATION, "Radio Alto");
+        set(UnitSettings.RADIO_BAND, "4");
+        assertEquals("Radio", text(home, R.id.title));
+        set(UnitSettings.RADIO_BAND, "1");
+        assertEquals("Radio Alto", text(home, R.id.title));
+
+        // What the session says is newer than all of these.
+        shadowOf(radio).setMetadata(metadata("Harbour", null));
+        shadowOf(radio).executeOnMetadataChanged(metadata("Harbour", null));
+        idle();
+        assertEquals("Radio", text(home, R.id.source));
+        assertEquals("Harbour", text(home, R.id.title));
+        gone(home, R.id.favourites);
+        shadowOf(radio).setMetadata(metadata("Radio Alto", null));
+        shadowOf(radio).executeOnMetadataChanged(metadata("Radio Alto", null));
+        idle();
+        assertEquals("FM radio", text(home, R.id.source));
+        assertEquals("Radio Alto", lit(home));
+    }
+
+    @Test
+    public void readsTheBandThatTheRadioSelected() {
+        assertEquals(Tuner.Band.FM, Tuner.selected("1"));
+        assertEquals(Tuner.Band.AM, Tuner.selected("2"));
+        assertEquals(Tuner.Band.AM, Tuner.selected("3"));
+        assertEquals(Tuner.Band.DAB, Tuner.selected("4"));
+        for (String other : new String[] {null, "", "0", "5"}) assertNull(other, Tuner.selected(other));
+    }
+
+    @Test
+    public void fitsTheFavouritesIntoTheirRowWithALargeFont() throws Exception {
+        for (float scale : new float[] {1.3f, 2f}) {
+            RuntimeEnvironment.setFontScale(scale);
+            StringBuilder saved = new StringBuilder();
+            for (int i = 0; i < 10; i++) saved.append(fm(i, "Station " + i));
+            set(UnitSettings.FM_FAVOURITES, saved.toString());
+            plays("FM", "Station 9");
+            Activity home = home();
+            assertTrue(layout(home).getHeight() <= home.findViewById(R.id.favourites).getHeight());
+            assertTrue(visible(home), visible(home).endsWith("Station~9"));
+            plays("FM", "Station 4");
+            assertTrue(layout(home).getHeight() <= home.findViewById(R.id.favourites).getHeight());
+            assertTrue(visible(home), Arrays.asList(visible(home).split(" +")).contains("Station~4"));
+        }
     }
 
     @Test

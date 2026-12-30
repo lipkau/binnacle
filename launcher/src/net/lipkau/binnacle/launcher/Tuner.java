@@ -85,7 +85,20 @@ final class Tuner {
         return null;
     }
 
-    private static String station(String title) {
+    /** The band that the radio app has selected, or null. It counts AM in Europe and in America apart. */
+    static Band selected(String uiType) {
+        if (uiType == null) return null;
+        switch (uiType) {
+            case "1": return Band.FM;
+            case "2":
+            case "3": return Band.AM;
+            case "4": return Band.DAB;
+            default: return null;
+        }
+    }
+
+    /** A name or frequency as the dashboard shows it, or null if it is neither. */
+    static String station(String title) {
         if (title == null || title.isEmpty() || NO_STATION.contains(title)) return null;
         Matcher frequency = FREQUENCY.matcher(title);
         if (!frequency.matches()) return title;

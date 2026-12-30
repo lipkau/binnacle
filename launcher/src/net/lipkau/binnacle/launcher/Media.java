@@ -91,10 +91,16 @@ final class Media {
         return null;
     }
 
-    /** Whether this app has a media session now. */
-    boolean has(String pkg) {
-        for (MediaController c : sessions) if (c.getPackageName().equals(pkg)) return true;
-        return false;
+    /** The media session of this app, or null. */
+    MediaController session(String pkg) {
+        for (MediaController c : sessions) if (c.getPackageName().equals(pkg)) return c;
+        return null;
+    }
+
+    /** Null without one. */
+    static CharSequence title(MediaController c) {
+        MediaMetadata metadata = c.getMetadata();
+        return metadata == null ? null : metadata.getDescription().getTitle();
     }
 
     static boolean isPlaying(MediaController c) {

@@ -101,7 +101,7 @@ public final class HomeActivity extends Activity {
     private void showPlaying() {
         ComponentName radio = Apps.get(this, Apps.Role.RADIO);
         String radioPackage = radio == null ? null : radio.getPackageName();
-        Tuner tuner = app.unit.tuner(app.media.has(radioPackage));
+        Tuner tuner = app.unit.tuner(app.media.session(radioPackage));
         playing = app.media.current(radioPackage, tuner);
         boolean isRadio = playing == null || playing.getPackageName().equals(radioPackage);
         MediaMetadata metadata = playing == null ? null : playing.getMetadata();

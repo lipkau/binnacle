@@ -74,8 +74,12 @@ public final class FavouritesView extends View {
             litEnd = text.length();
             text.setSpan(new ForegroundColorSpan(getContext().getColor(R.color.brass)), start, litEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
-                .setMaxLines(LINES).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build();
+        // With a larger font fewer lines fit.
+        int lines = LINES;
+        do {
+            layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
+                    .setMaxLines(lines).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build();
+        } while (layout.getHeight() > getHeight() && --lines > 0);
         int last = layout.getLineCount() - 1;
         return layout.getEllipsisCount(last) == 0 || layout.getLineStart(last) + layout.getEllipsisStart(last) >= litEnd;
     }

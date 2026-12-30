@@ -5,12 +5,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.database.ContentObserver;
+import android.media.session.MediaController;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.TextUtils;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * The speed and the radio, which the Dynavin keeps in Android's settings, where any app can read them. Android announces
@@ -20,6 +23,10 @@ final class UnitSettings {
     static final int UNKNOWN = -1;
     static final String SPEED = "DSetting_Can_speedValue";
     static final String PLAYING = "DSetting_Menu_mediaData";
+    /** The radio app writes these three itself, also when it starts. The home screen makes PLAYING from them. */
+    static final String RADIO_BAND = "DSetting_Radio_uiType";
+    static final String RADIO_STATION = "DSetting_Menu_radio_title";
+    static final String DAB_STATION = "DSetting_Menu_dab_title";
     static final String FM_FAVOURITES = "DSetting_Radio_fm_preList";
     static final String DAB_FAVOURITES = "Dnv_Radio_dab_preList_2";
 
@@ -51,7 +58,7 @@ final class UnitSettings {
             playingAnnounced = true;
             onRadio.run();
         }, PLAYING);
-        observe(() -> onRadio.run(), FM_FAVOURITES, DAB_FAVOURITES);
+        observe(() -> onRadio.run(), RADIO_BAND, RADIO_STATION, DAB_STATION, FM_FAVOURITES, DAB_FAVOURITES);
         // What was before the unit slept says nothing about now.
         context.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
@@ -64,10 +71,17 @@ final class UnitSettings {
 
     /**
      * What the unit says it plays, or null when it doesn't say. A text from before the unit slept or Binnacle started counts
-     * only while the radio has a media session: it had one on the unit whenever it played, and none during a call.
+     * only if the radio runs and names the same station: in its media session (null without one), or in its own settings if
+     * the session is empty, as it is on the unit.
      */
-    Tuner tuner(boolean radioHasSession) {
-        return playingAnnounced || radioHasSession ? Tuner.parse(get(PLAYING)) : null;
+    Tuner tuner(MediaController radio) {
+        Tuner tuner = Tuner.parse(get(PLAYING));
+        if (tuner == null || playingAnnounced) return tuner;
+        if (radio == null || tuner.band == null) return null;
+        CharSequence title = Media.title(radio);
+        if (!TextUtils.isEmpty(title)) return TextUtils.equals(title, tuner.station) ? tuner : null;
+        String own = Tuner.station(get(tuner.band == Tuner.Band.DAB ? DAB_STATION : RADIO_STATION));
+        return Tuner.selected(get(RADIO_BAND)) == tuner.band && Objects.equals(own, tuner.station) ? tuner : null;
     }
 
     /** The unit keeps one list for each band. The one for AM has never been seen filled, so it isn't read. */

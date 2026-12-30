@@ -50,8 +50,10 @@ The car is connected once, in step 1, in one of two ways:
 - **With your phone:** Car Probe shows a QR code, and the same as a page and a code.
   Open it on your phone, sign in to Authentik and approve.
   Car Probe notices by itself, as long as step 1 is on the screen.
-- **With the passphrase** of the server.
+- **With the passphrase** of the server: type the same text that `PASSPHRASE` holds there, not a hash of it.
   Car Probe sends it once and doesn't keep it.
+
+[Probe server](../README.md#probe-server) has the steps for both, on the server and in the car.
 
 Either way Car Probe keeps a random credential that it made itself, and that nobody has to know.
 It never goes into a report, and Car Probe gives it only to the launcher, not to any app that isn't signed with the same key.

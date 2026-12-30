@@ -86,6 +86,7 @@ public final class Server {
         HttpURLConnection http = open(app + "/apk/" + u.versionCode, key);
         try {
             int code = http.getResponseCode();
+            if (code == 404) throw new Failure("The server doesn't offer this version any more. Check again.", false);
             if (code != 200) throw failure(code, answer(http, code));
             long total = 0;
             byte[] buffer = new byte[65536];

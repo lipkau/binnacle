@@ -3,7 +3,8 @@
 A dashboard for one Dynavin D10 Premium head unit (D10-DF56, Android 14) in the owner's car.
 `launcher/` is the dashboard, an Android app (Java, no Gradle).
 `probe/` is Car Probe, a diagnostic app built the same way, whose reports decide what the launcher can do.
-`shared/` is the Java source both apps contain: asking the probe server for an update, checking it and handing it to Android.
+`shared/` is the Java source both apps contain: asking the probe server for a build, checking it and handing it to Android.
+Car Probe installs the launcher for the first time this way.
 `server/` is the probe server (Go, standard library only) that collects the unit's reports and offers updates of both apps.
 
 ## Validate
@@ -33,11 +34,11 @@ Never run `probe/build.sh` or `launcher/build.sh` without the original key in pl
   issue or pull request.
 - Nothing here may change the unit's own software. Don't install Dynavin's updates as part of a test.
 - The server is reachable from the internet. Keep it unable to list, read or delete reports over HTTP, never unpack
-  or open an upload, and never let it send the unit anything but an update the user installs and the answers to the
+  or open an upload, and never let it send the unit anything but a build of the two apps that the user installs and the answers to the
   unit's own requests. The unit makes its credential itself; the server never sends one.
 - Car Probe uses the internet only when the owner taps a button for it, with one exception: it uploads saved reports of up to 25 MB by itself, only to the owner's probe server, until the owner turns that off.
   It never does so during a drive recording or with a credential the server refused.
-  Uploading, checking for an update and downloading it don't ask whether the car is parked; installing it does.
+  Uploading, checking for an update or the launcher and downloading it don't ask whether the car is parked; installing it does.
   [ADR 2](docs/adr/0002-uploads-by-themselves.md) says why.
   The launcher may look for an update by itself on unmetered Wi-Fi, but downloads and installs one only after the owner taps "I'm parked", and Android asks again.
   It must work fully offline, and must never change the Wi-Fi or switch networks: wireless Android Auto and CarPlay use it too.

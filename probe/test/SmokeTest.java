@@ -21,9 +21,11 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -38,6 +40,7 @@ import android.net.Uri;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -79,7 +82,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.io.SequenceInputStream;
 import java.net.ConnectException;
+import java.net.ProtocolException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.net.URLStreamHandler;
@@ -116,6 +121,11 @@ public class SmokeTest {
         installLaunchable("com.zjinnova.zlink", "ZLink");
         installHome("com.vendor.launcher", "Car Home");
         installLaunchable("com.vendor.hud", "HUD");
+        for (Updater u : new Updater[] {Updater.PROBE, Updater.LAUNCHER}) {
+            u.offered = null;
+            u.downloaded = null;
+            u.status = "";
+        }
     }
 
     /** A system home app with one open and one protected service. */
@@ -950,7 +960,7 @@ public class SmokeTest {
         FakeServer.answer = new CountDownLatch(1);
         ActivityController<MainActivity> controller = stepOne("right-key");
         View root = controller.get().getWindow().getDecorView();
-        Updater.check(app);
+        Updater.PROBE.check(app);
         find(root, "I'm parked: connect with your phone").performClick();
         idle();
         assertNull("not during the update check", ShadowDialog.getLatestDialog());
@@ -1339,26 +1349,165 @@ public class SmokeTest {
         ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
         idle();
         View root = controller.get().getWindow().getDecorView();
-        try {
-            find(root, "Check for updates").performClick();
-            waitForBackgroundWork();
-            idleFor(Duration.ofSeconds(2));
-            find(root, "Download version 9.9").performClick();
-            waitForBackgroundWork();
-            assertTrue("downloaded without a question: " + FakeServer.requests, FakeServer.requests.contains("GET /v1/apk/999"));
-            assertNull(ShadowDialog.getLatestDialog());
+        find(root, "Check for updates").performClick();
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
+        find(root, "Download version 9.9").performClick();
+        waitForBackgroundWork();
+        assertTrue("downloaded without a question: " + FakeServer.requests, FakeServer.requests.contains("GET /v1/apk/999"));
+        assertNull(ShadowDialog.getLatestDialog());
 
-            Updater.downloaded = Updater.offered;
-            idleFor(Duration.ofSeconds(2));
-            find(root, "I'm parked: install version 9.9").performClick();
-            idle();
-            assertTrue("installing asks first", ShadowDialog.getLatestDialog() instanceof AlertDialog);
-        } finally {
-            Updater.offered = null;
-            Updater.downloaded = null;
+        Updater.PROBE.downloaded = Updater.PROBE.offered;
+        idleFor(Duration.ofSeconds(2));
+        find(root, "I'm parked: install version 9.9").performClick();
+        idle();
+        assertTrue("installing asks first", ShadowDialog.getLatestDialog() instanceof AlertDialog);
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    private static final String LAUNCHER = "net.lipkau.binnacle.launcher";
+    private static final byte[] LAUNCHER_APK = "the launcher".getBytes(StandardCharsets.UTF_8);
+    private static final String OUR_KEY = "aa";
+
+    @Test
+    public void installsTheLauncherAndOpensIt() throws Exception {
+        ActivityController<MainActivity> controller = launcherOffered(LAUNCHER, OUR_KEY);
+        View root = controller.get().getWindow().getDecorView();
+        assertTrue("not there yet: " + shown(root), shown(root).contains("Not installed."));
+        tapAndWait(root, "Look for the launcher");
+        tapAndWait(root, "Download launcher 0.2");
+        assertEquals(Arrays.asList("GET /v1/launcher/update", "GET /v1/launcher/apk/2"), FakeServer.requests);
+        assertNull("no question for a download", ShadowDialog.getLatestDialog());
+        assertNull("nothing for Car Probe itself", Updater.PROBE.offered);
+        assertFalse(new File(app.getCacheDir(), "update.apk").exists());
+
+        PackageInstaller installer = app.getPackageManager().getPackageInstaller();
+        find(root, "I'm parked: install launcher 0.2").performClick();
+        idle();
+        assertEquals("not before the answer", 0, installer.getMySessions().size());
+        tapParked(root, "I'm parked: install launcher 0.2");
+        waitForBackgroundWork();
+        assertEquals(1, installer.getMySessions().size());
+        assertEquals(LAUNCHER, installer.getMySessions().get(0).getAppPackageName());
+
+        while (shadowOf(app).getNextStartedActivity() != null) { }
+        controller.newIntent(installerAnswer(PackageInstaller.STATUS_PENDING_USER_ACTION).putExtra(Intent.EXTRA_INTENT, new Intent("confirm")));
+        assertEquals("confirm", shadowOf(app).getNextStartedActivity().getAction());
+        controller.newIntent(installerAnswer(PackageInstaller.STATUS_FAILURE_ABORTED).putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "INSTALL_FAILED_ABORTED"));
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("declined: " + shown(root), shown(root).contains("Not installed: cancelled."));
+        assertEquals("the answer is not Car Probe's", "", Updater.PROBE.status);
+        find(root, "I'm parked: install launcher 0.2");
+        controller.newIntent(installerAnswer(PackageInstaller.STATUS_FAILURE_STORAGE).putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "Not enough space"));
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("failed: " + shown(root), shown(root).contains("Not installed: Not enough space"));
+
+        // Noticed even if the installer's answer doesn't arrive.
+        installLaunchable(LAUNCHER, "Binnacle");
+        PackageInfo installed = shadowOf(app.getPackageManager()).getInternalMutablePackageInfo(LAUNCHER);
+        installed.setLongVersionCode(2);
+        installed.versionName = "0.2";
+        idleFor(Duration.ofSeconds(2));
+        assertTrue("installed: " + shown(root), shown(root).contains("Version 0.2 is installed."));
+        for (Button b : buttons(root)) assertFalse("offer gone", b.getText().toString().endsWith("launcher 0.2"));
+        assertFalse(new File(app.getCacheDir(), "launcher.apk").exists());
+        find(root, "Open the launcher").performClick();
+        assertEquals(LAUNCHER, shadowOf(app).getNextStartedActivity().getComponent().getPackageName());
+
+        tapAndWait(root, "Look for a newer launcher");
+        assertTrue(shown(root), shown(root).contains("The launcher is up to date."));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void refusesALauncherFromAnotherKeyOrAnotherApp() throws Exception {
+        String[][] wrong = {{app.getPackageName(), OUR_KEY, "The download is a different app."}, {LAUNCHER, "bb", "signed with a different key"}};
+        for (String[] apk : wrong) {
+            ActivityController<MainActivity> controller = launcherOffered(apk[0], apk[1]);
+            View root = controller.get().getWindow().getDecorView();
+            tapAndWait(root, "Look for the launcher");
+            tapAndWait(root, "Download launcher 0.2");
+            assertTrue(shown(root), shown(root).contains(apk[2]));
+            find(root, "Download launcher 0.2");
+            assertNull("nothing to install", Updater.LAUNCHER.downloaded);
+            assertFalse("not kept", new File(app.getCacheDir(), "launcher.apk").exists());
             controller.pause().stop().destroy();
         }
+        ActivityController<MainActivity> controller = launcherOffered(LAUNCHER, OUR_KEY);
+        FakeServer.launcher = FakeServer.launcher.replace(LAUNCHER, app.getPackageName());
+        tapAndWait(controller.get().getWindow().getDecorView(), "Look for the launcher");
+        assertNull("Car Probe's build is no launcher", Updater.LAUNCHER.offered);
+        controller.pause().stop().destroy();
         assertNoCrash();
+    }
+
+    @Test
+    public void saysWhyThereIsNoLauncherToInstall() throws Exception {
+        ActivityController<MainActivity> controller = launcherOffered(LAUNCHER, OUR_KEY);
+        View root = controller.get().getWindow().getDecorView();
+        String release = FakeServer.launcher;
+        FakeServer.launcher = null;
+        tapAndWait(root, "Look for the launcher");
+        assertTrue(shown(root), shown(root).contains("The server has no launcher to offer."));
+        assertFalse("an old server didn't look at the credential", shown(root).contains("The server accepts this car."));
+
+        FakeServer.launcher = release;
+        shadowOf(app.getPackageManager()).setCanRequestPackageInstalls(false);
+        tapAndWait(root, "Look for the launcher");
+        while (shadowOf(app).getNextStartedActivity() != null) { }
+        find(root, "Allow installing apps").performClick();
+        assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(app).getNextStartedActivity().getAction());
+
+        FakeServer.cutOff = true;
+        tapAndWait(root, "Download launcher 0.2");
+        assertTrue(shown(root), shown(root).contains("The download was cut off"));
+        assertFalse(new File(app.getCacheDir(), "launcher.apk").exists());
+        FakeServer.launcher = null;
+        tapAndWait(root, "Download launcher 0.2");
+        assertTrue(shown(root), shown(root).contains("The server doesn't offer this version any more."));
+        FakeServer.offline = true;
+        tapAndWait(root, "Look for the launcher");
+        assertTrue(shown(root), shown(root).contains("No connection to the server"));
+
+        Prefs.get(app).edit().remove(Prefs.DEVICE_KEY).apply();
+        idleFor(Duration.ofSeconds(2));
+        assertFalse("not connected", find(root, "Look for the launcher").isEnabled());
+        controller.pause().stop().destroy();
+    }
+
+    /** Step 1 of a connected car, with launcher 0.2 on the server, whose APK says it is {@code pkg} signed by {@code signer}. */
+    private ActivityController<MainActivity> launcherOffered(String pkg, String signer) {
+        FakeServer.start("right-key");
+        FakeServer.launcher = "{\"package\":\"" + LAUNCHER + "\",\"versionCode\":2,\"versionName\":\"0.2\",\"sha256\":\"" + Checks.sha256(LAUNCHER_APK)
+                + "\",\"size\":" + LAUNCHER_APK.length + ",\"certSha256\":\"" + Checks.sha256(new Signature(OUR_KEY).toByteArray()) + "\",\"notes\":\"\"}";
+        PackageInfo apk = new PackageInfo();
+        apk.packageName = pkg;
+        apk.setLongVersionCode(2);
+        apk.signingInfo = signedWith(signer);
+        shadowOf(app.getPackageManager()).setPackageArchiveInfo(new File(app.getCacheDir(), "launcher.apk").getPath(), apk);
+        shadowOf(app.getPackageManager()).getInternalMutablePackageInfo(app.getPackageName()).signingInfo = signedWith(OUR_KEY);
+        shadowOf(app.getPackageManager()).setCanRequestPackageInstalls(true);
+        return stepOne("right-key");
+    }
+
+    private static SigningInfo signedWith(String signer) {
+        SigningInfo info = Shadow.newInstanceOf(SigningInfo.class);
+        shadowOf(info).setSignatures(new Signature[] {new Signature(signer)});
+        return info;
+    }
+
+    /** The answer to the launcher's installation, as Android sends it to Car Probe. */
+    private Intent installerAnswer(int status) {
+        return new Intent(app, MainActivity.class).setAction("net.lipkau.binnacle.probe.LAUNCHER_INSTALL_STATUS")
+                .putExtra(PackageInstaller.EXTRA_STATUS, status);
+    }
+
+    private void tapAndWait(View root, String button) throws Exception {
+        find(root, button).performClick();
+        waitForBackgroundWork();
+        idleFor(Duration.ofSeconds(2));
     }
 
     private static EditText editText(View v) {
@@ -1400,8 +1549,13 @@ public class SmokeTest {
         static final List<String> ranges = Collections.synchronizedList(new ArrayList<>());
         /** The answer to an update check, or null without a release. */
         static volatile String update;
+        /** The same for the launcher, whose APK is LAUNCHER_APK. */
+        static volatile String launcher;
+        /** The connection breaks in the middle of an APK. */
+        static volatile boolean cutOff;
         /** The server answers once this is open. */
         static volatile CountDownLatch answer;
+        private static final String LAUNCHER_PATH = "/v1/launcher/";
         static final String CODE = "123456789";
         static final String LINK = "https://auth.example/device?code=" + CODE;
         /** What the owner did with the code, as the server tells it. */
@@ -1433,6 +1587,8 @@ public class SmokeTest {
             bodies = 0;
             ranges.clear();
             update = null;
+            launcher = null;
+            cutOff = false;
             state = "pending";
             message = "";
             passphrase = null;
@@ -1490,12 +1646,14 @@ public class SmokeTest {
                         error = refusal;
                         code = 401;
                     } else if (getRequestMethod().equals("PUT")) code = refusals.getOrDefault(sha256(), 201);
+                    else if (url.getPath().startsWith(LAUNCHER_PATH)) code = launcher != null ? 200 : 404;
                     else code = update != null && url.getPath().equals("/v1/update") || asksForReport() ? 200 : 404;
                     return code;
                 }
 
                 @Override public InputStream getInputStream() {
-                    String answer = url.getPath().equals("/v1/pairing") ? pairingAnswer()
+                    if (url.getPath().startsWith(LAUNCHER_PATH + "apk/")) return apk();
+                    String answer = url.getPath().equals(LAUNCHER_PATH + "update") ? launcher : url.getPath().equals("/v1/pairing") ? pairingAnswer()
                             : getRequestMethod().equals("DELETE") || url.getPath().equals("/v1/passphrase") ? ""
                             : asksForReport() ? "{\"received\":" + received.getOrDefault(sha256(), new byte[0]).length + "}"
                             : getRequestMethod().equals("GET") ? update
@@ -1505,6 +1663,15 @@ public class SmokeTest {
 
                 @Override public InputStream getErrorStream() {
                     return new ByteArrayInputStream(new JSONObject(Collections.singletonMap("error", error)).toString().getBytes(StandardCharsets.UTF_8));
+                }
+
+                private InputStream apk() {
+                    if (!cutOff) return new ByteArrayInputStream(LAUNCHER_APK);
+                    return new SequenceInputStream(new ByteArrayInputStream(LAUNCHER_APK, 0, 5), new InputStream() {
+                        @Override public int read() throws IOException {
+                            throw new ProtocolException("unexpected end of stream");
+                        }
+                    });
                 }
 
                 private String pairingAnswer() {

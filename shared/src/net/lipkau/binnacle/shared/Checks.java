@@ -51,19 +51,21 @@ public final class Checks {
     }
 
     /**
-     * Whether the server's release updates the app {@code pkg}: this very app, newer than the installed version. A
-     * release of another package, such as the app.carprobe.dynavin that Car Probe 2.0 replaced, is never offered.
+     * Whether the server's release installs or updates the app {@code pkg}: this very app, newer than the installed
+     * version, which is 0 if it isn't installed. A release of another package, such as the app.carprobe.dynavin that
+     * Car Probe 2.0 replaced, is never offered.
      */
     public static boolean isUpdate(Update u, String pkg, long installedVersion) {
         return u != null && pkg.equals(u.packageName) && u.versionCode > installedVersion;
     }
 
     /**
-     * Why a downloaded APK must not be installed over the app {@code pkg}, or null if it may. It must be exactly the
-     * file the server described, this very app, newer than the installed one, and signed with the installed app's
-     * certificate; Android would refuse anything else anyway, but only after the user had been asked.
+     * Why a downloaded APK must not be installed as the app {@code pkg}, or null if it may. It must be exactly the file
+     * the server described, this very app, newer than the installed one, and signed with the certificate of the running
+     * app, {@code ownCert}. Android would refuse a wrong update anyway, but only after the user had been asked, and it
+     * checks no certificate when the app isn't installed yet.
      */
-    public static String updateProblem(Update offered, Update downloaded, String pkg, long installedVersion, String installedCert) {
+    public static String updateProblem(Update offered, Update downloaded, String pkg, long installedVersion, String ownCert) {
         if (offered.sha256 == null || !offered.sha256.equals(downloaded.sha256) || offered.size != downloaded.size) {
             return "The download doesn't match its checksum. Try again.";
         }
@@ -72,8 +74,8 @@ public final class Checks {
         }
         if (downloaded.versionCode != offered.versionCode) return "The download isn't the version the server described.";
         if (downloaded.versionCode <= installedVersion) return "The download isn't newer than the installed version.";
-        if (installedCert == null || !installedCert.equals(downloaded.certSha256) || !installedCert.equals(offered.certSha256)) {
-            return "The download is signed with a different key, so Android would refuse it.";
+        if (ownCert == null || !ownCert.equals(downloaded.certSha256) || !ownCert.equals(offered.certSha256)) {
+            return "The download is signed with a different key than this app.";
         }
         return null;
     }

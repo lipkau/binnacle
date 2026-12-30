@@ -111,7 +111,8 @@ The build stays on offer until `main` changes the app.
    It signs with the original key (via `build.sh`), gives the build the next version code, and writes the APK and `update.json` into the folder, each renamed into place.
    The launcher's files go into `launcher/` inside that folder.
 3. On the unit, in Car Probe's step 1: "Check for updates", then download and install.
-   In the launcher: "Update" on the dashboard, or "Updates" in Setup to check at once.
+   "Look for the launcher" there does the same for the launcher.
+   In the launcher itself: "Update" on the dashboard, or "Updates" in Setup to check at once.
    Android asks for confirmation every time.
 
 To try the scripts without offering anything, set `CAR_PROBE_RELEASES` to a temporary folder, and `CAR_RELEASE_HOME` too for `auto-release.sh`, which still sets the commit status.

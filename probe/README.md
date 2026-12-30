@@ -42,7 +42,7 @@ timeline keeps only a few event types. Outside the drive file, positions and pla
 Car Probe uses the internet only for the probe server, `https://probe.services.lipkau.net`.
 It uploads saved reports of up to 25 MB by itself, over any connection with internet, including a phone's hotspot.
 A checkbox in step 13 turns that off.
-Everything else starts with a tap: connecting the car, uploading a larger report, and checking for, downloading and installing updates.
+Everything else starts with a tap: connecting the car, uploading a larger report, and checking for, downloading and installing updates or the launcher.
 It uses the connection that the unit has, and never changes the Wi-Fi.
 
 The car is connected once, in step 1, in one of two ways:
@@ -70,7 +70,8 @@ During a drive recording nothing is uploaded; it goes on after you finish the dr
 When the server refuses the car, uploads stop until the car is connected again.
 A report that the server refuses, for example because it is too large, stays there and doesn't hold up the others.
 A newer report also contains the earlier recordings.
-Updates are checked against their checksum, version and signing certificate before Android asks you to install them.
+Step 1 also installs the [launcher](../launcher/README.md#installing), offers newer versions of it, and opens it.
+Updates and the launcher are checked against their checksum, package name, version and signing certificate before Android asks you to install them.
 The server can't send the unit anything else.
 
 [CONTRIBUTING.md](../CONTRIBUTING.md#the-android-apps) covers building and testing.

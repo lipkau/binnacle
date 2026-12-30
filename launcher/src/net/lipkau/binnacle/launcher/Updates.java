@@ -159,9 +159,9 @@ final class Updates {
             File apk = new File(context.getCacheDir(), "update.apk");
             try {
                 Server.download(Server.LAUNCHER, u, apk, prefs().getString(KEY, null));
-                String problem = Installer.problem(context, u, apk);
+                String problem = Installer.problem(context, context.getPackageName(), u, apk);
                 if (problem != null) throw new Server.Failure(problem, false);
-                Installer.commit(context, apk, this::answer);
+                Installer.commit(context, context.getPackageName(), apk, this::answer);
                 finishLater(context.getString(R.string.update_confirm), CHECK_EVERY_MS);
             } catch (Server.Failure f) {
                 failed(f.getMessage());

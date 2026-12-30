@@ -14,7 +14,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.function.IntFunction;
 
-/** Checks a downloaded update of the running app and hands it to Android's installer, which asks the user. */
+/** Checks a downloaded build of the running app, or of another one with the same key, and hands it to Android's installer, which asks the user. */
 public final class Installer {
     private Installer() {}
 
@@ -26,9 +26,19 @@ public final class Installer {
         }
     }
 
-    /** Why the downloaded APK must not be installed, or null if it may. */
-    public static String problem(Context c, Checks.Update offered, File apk) throws IOException {
-        return Checks.updateProblem(offered, describe(c, apk), c.getPackageName(), installedVersion(c), ownCertificate(c));
+    /** The installed version of the app {@code pkg}, or 0 if it isn't installed. */
+    public static long installedVersion(Context c, String pkg) {
+        if (pkg.equals(c.getPackageName())) return installedVersion(c);
+        try {
+            return c.getPackageManager().getPackageInfo(pkg, 0).getLongVersionCode();
+        } catch (PackageManager.NameNotFoundException e) {
+            return 0;
+        }
+    }
+
+    /** Why the downloaded APK must not be installed as the app {@code pkg}, or null if it may. */
+    public static String problem(Context c, String pkg, Checks.Update offered, File apk) throws IOException {
+        return Checks.updateProblem(offered, describe(c, apk), pkg, installedVersion(c, pkg), ownCertificate(c));
     }
 
     private static Checks.Update describe(Context c, File apk) throws IOException {
@@ -60,13 +70,14 @@ public final class Installer {
     }
 
     /**
-     * Hands a checked APK to Android's installer, which asks the user. {@code result} gets the session's number and
-     * returns where the installer's answer goes; the installer fills it in, so its intent must be mutable.
+     * Hands a checked APK of the app {@code pkg} to Android's installer, which asks the user. {@code result} gets the
+     * session's number and returns where the installer's answer goes; the installer fills it in, so its intent must be
+     * mutable.
      */
-    public static void commit(Context c, File apk, IntFunction<PendingIntent> result) throws IOException {
+    public static void commit(Context c, String pkg, File apk, IntFunction<PendingIntent> result) throws IOException {
         PackageInstaller installer = c.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-        params.setAppPackageName(c.getPackageName());
+        params.setAppPackageName(pkg);
         int id = installer.createSession(params);
         try (PackageInstaller.Session session = installer.openSession(id)) {
             try (InputStream in = new FileInputStream(apk); OutputStream out = session.openWrite("update.apk", 0, apk.length())) {

@@ -91,6 +91,7 @@ These depend on what the Dynavin does:
 - **As the home screen:** with another home app than Dynavin's, the display behind the steering wheel (MFA) lost the station and the directions.
   Binnacle is therefore an ordinary app until "Offer Binnacle as home screen" is turned on in Setup.
 - **Wi-Fi:** Dynavin may have changed or removed Android's Wi-Fi screens.
+- **Installing from Car Probe:** Android's installer adding Binnacle for the first time.
 - **Updates:** getting the credential from Car Probe, and Android's installer replacing the running app.
   As the home screen, Binnacle should come back by itself.
 
@@ -99,13 +100,18 @@ Both wait for Car Probe's reports.
 
 ## Installing
 
-1. Update Car Probe to 2.3 or later in its step 1, so that it can give Binnacle its connection, and connect it there.
-2. Build and sign Binnacle with `launcher/build.sh` (see [CONTRIBUTING.md](../CONTRIBUTING.md#the-android-apps)), and copy `launcher/dist/binnacle.apk` to a USB stick.
-3. While parked, open it in the unit's file manager and install it.
-4. Open Binnacle, tap "Finish setup" and allow notification access and nearby devices.
+Car Probe installs Binnacle over the internet; it takes no USB stick.
+
+1. In step 1 of Car Probe, connect the car and tap "Check for updates", so that you have the newest version.
+2. Further down in step 1, tap "Look for the launcher" and then "Download launcher".
+   Car Probe checks the file's checksum, version and signing certificate.
+   The first time, Android also has to allow Car Probe to install apps.
+3. While parked, tap "I'm parked: install launcher" and confirm.
+4. Tap "Open the launcher", then "Finish setup" and allow notification access and nearby devices.
    If Android calls notification access a restricted setting, Setup says what to do.
 5. Choose the radio, Android Auto / CarPlay and phone apps.
 
-Later versions install over Wi-Fi.
+Installing changes nothing else on the unit: Binnacle opens like any other app until you offer it as the home screen in Setup.
+Later versions come through Binnacle's own [Updates](#updates), or through step 1 of Car Probe in the same way.
 
 To go back to the Dynavin screen after making Binnacle the home screen, choose it under "Default home app" in Setup, or turn "Offer Binnacle as home screen" off.

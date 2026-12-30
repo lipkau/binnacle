@@ -14,27 +14,54 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * Finds, checks and installs a newer Car Probe from the server. Android asks the user to confirm every install, and
- * the app starts one only when the user asked while parked, because installing closes the app and stops a recording.
- * Looking for a version and downloading it change nothing, so they need only a tap.
+ * Finds, checks and installs a newer Car Probe or the launcher from the server. Android asks the user to confirm every
+ * install, and the app starts one only when the user asked while parked, because it needs a confirmation on the screen,
+ * and installing Car Probe closes the app and stops a recording. Looking for a version and downloading it change
+ * nothing, so they need only a tap. The two apps share no state, file or installer answer, so neither can be taken for
+ * the other.
  */
 final class Updater {
-    static final String ACTION_STATUS = "net.lipkau.binnacle.probe.INSTALL_STATUS";
+    static final Updater PROBE = new Updater("Car Probe", "net.lipkau.binnacle.probe", Server.PROBE, "update.apk",
+            "net.lipkau.binnacle.probe.INSTALL_STATUS", "Car Probe is up to date.", "Car Probe is up to date.",
+            "Installing it closes Car Probe and stops the recording.");
+    /** The launcher updates itself once it is installed; this is how it gets onto the unit. */
+    static final Updater LAUNCHER = new Updater("Launcher", "net.lipkau.binnacle.launcher", Server.LAUNCHER, "launcher.apk",
+            "net.lipkau.binnacle.probe.LAUNCHER_INSTALL_STATUS", "The launcher is up to date.",
+            "The server has no launcher to offer. Its software may be too old for that, or no launcher was released yet.",
+            "Install it when you are parked.");
 
-    static volatile String status = "";
-    static volatile Checks.Update offered;
+    final String pkg;
+    volatile String status = "";
+    volatile Checks.Update offered;
     /** The offered version, once it is downloaded and passed the checks. */
-    static volatile Checks.Update downloaded;
-    private static volatile boolean busy;
+    volatile Checks.Update downloaded;
+    private volatile boolean busy;
 
-    private Updater() {}
+    private final String name;
+    private final String server;
+    private final String file;
+    private final String action;
+    private final String upToDate;
+    private final String noRelease;
+    private final String beforeInstall;
 
-    static boolean busy() {
+    private Updater(String name, String pkg, String server, String file, String action, String upToDate, String noRelease, String beforeInstall) {
+        this.name = name;
+        this.pkg = pkg;
+        this.server = server;
+        this.file = file;
+        this.action = action;
+        this.upToDate = upToDate;
+        this.noRelease = noRelease;
+        this.beforeInstall = beforeInstall;
+    }
+
+    boolean busy() {
         return busy;
     }
 
-    /** Asks the server for its release. Sets {@link #offered} when it is newer than this app. */
-    static void check(Context context) {
+    /** Asks the server for its release. Sets {@link #offered} when it is newer than the installed version. */
+    void check(Context context) {
         if (busy) return;
         Context c = context.getApplicationContext();
         busy = true;
@@ -44,15 +71,16 @@ final class Updater {
         String key = Prefs.get(c).getString(Prefs.DEVICE_KEY, null);
         new Thread(() -> {
             try {
-                Checks.Update u = Server.update(Server.PROBE, key);
-                Connection.accepted(c, key);
-                if (!Checks.isUpdate(u, c.getPackageName(), Installer.installedVersion(c))) {
-                    status = "Car Probe is up to date.";
-                } else {
+                Checks.Update u = Server.update(server, key);
+                // A server from before the launcher answers 404 for it without looking at the credential.
+                if (u != null || this == PROBE) Connection.accepted(c, key);
+                if (Checks.isUpdate(u, pkg, Installer.installedVersion(c, pkg))) {
                     offered = u;
                     status = "Version " + u.versionName + " is available (" + u.size / 1024 + " KB). " + u.notes;
+                } else {
+                    status = u == null ? noRelease : !pkg.equals(u.packageName) ? "The server offers a different app." : upToDate;
                 }
-                Report.event("UPDATE", "checked: " + status);
+                Report.event("UPDATE", name + " checked: " + status);
             } catch (Server.KeyRefused f) {
                 status = Connection.refused(c, key, f);
             } catch (Server.Failure f) {
@@ -65,12 +93,12 @@ final class Updater {
         }, "update").start();
     }
 
-    private static File apk(Context c) {
-        return new File(c.getCacheDir(), "update.apk");
+    private File apk(Context c) {
+        return new File(c.getCacheDir(), file);
     }
 
     /** Downloads the offered version and checks it. */
-    static void download(Context context) {
+    void download(Context context) {
         Checks.Update u = offered;
         if (busy || u == null) return;
         Context c = context.getApplicationContext();
@@ -79,15 +107,18 @@ final class Updater {
         String key = Prefs.get(c).getString(Prefs.DEVICE_KEY, null);
         new Thread(() -> {
             try {
-                Server.download(Server.PROBE, u, apk(c), key);
+                Server.download(server, u, apk(c), key);
                 if (!passes(c, u)) return;
                 downloaded = u;
-                status = "Version " + u.versionName + " is downloaded and checked. Installing it closes Car Probe and stops the recording.";
+                status = "Version " + u.versionName + " is downloaded and checked. " + beforeInstall;
             } catch (Server.KeyRefused f) {
                 status = Connection.refused(c, key, f);
             } catch (Server.Failure f) {
                 status = f.getMessage();
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException e) {
+                status = "The download was cut off (" + e.getMessage() + "). Check the Wi-Fi and download it again.";
+                Report.error("update", e);
+            } catch (RuntimeException e) {
                 status = "The download failed: " + e.getMessage();
                 Report.error("update", e);
             } finally {
@@ -97,16 +128,16 @@ final class Updater {
         }, "update").start();
     }
 
-    private static boolean passes(Context c, Checks.Update u) throws IOException {
-        String problem = Installer.problem(c, u, apk(c));
+    private boolean passes(Context c, Checks.Update u) throws IOException {
+        String problem = Installer.problem(c, pkg, u, apk(c));
         if (problem == null) return true;
         status = problem;
-        Report.event("UPDATE", "refused " + u.versionName + ": " + problem);
+        Report.event("UPDATE", name + " refused " + u.versionName + ": " + problem);
         return false;
     }
 
     /** Hands the downloaded version to Android's installer, which asks the user. Needs no connection. */
-    static void install(Context context) {
+    void install(Context context) {
         Checks.Update u = downloaded;
         if (busy || u == null) return;
         Context c = context.getApplicationContext();
@@ -120,11 +151,11 @@ final class Updater {
                     return;
                 }
                 status = "Checked. Confirm the installation on the screen.";
-                Report.event("UPDATE", "installing " + u.versionName + " (" + u.versionCode + ")");
-                Installer.commit(c, apk(c), session -> answer(c, session));
+                Report.event("UPDATE", name + " installing " + u.versionName + " (" + u.versionCode + ")");
+                Installer.commit(c, pkg, apk(c), session -> answer(c, session));
             } catch (IOException | RuntimeException e) {
                 downloaded = null;
-                status = "The update failed: " + e.getMessage();
+                status = "The installation failed: " + e.getMessage();
                 Report.error("update", e);
             } finally {
                 busy = false;
@@ -133,18 +164,38 @@ final class Updater {
     }
 
     /** Brings the installer's answer back to MainActivity. */
-    private static PendingIntent answer(Context c, int session) {
+    private PendingIntent answer(Context c, int session) {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-        return PendingIntent.getActivity(c, session, new Intent(c, MainActivity.class).setAction(ACTION_STATUS), flags);
+        return PendingIntent.getActivity(c, session, new Intent(c, MainActivity.class).setAction(action), flags);
+    }
+
+    /** Whose installation the intent has the installer's answer to, or null if it is another intent. */
+    static Updater answered(Intent intent) {
+        return PROBE.action.equals(intent.getAction()) ? PROBE : LAUNCHER.action.equals(intent.getAction()) ? LAUNCHER : null;
     }
 
     /** Called with the installer's answer. Returns the confirmation screen to show, if Android wants the user's OK. */
-    static Intent onStatus(Intent intent) {
+    Intent onStatus(Intent intent) {
         int code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) return intent.getParcelableExtra(Intent.EXTRA_INTENT);
         String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-        status = code == PackageInstaller.STATUS_SUCCESS ? "Installed." : "Not installed: " + (message == null ? "cancelled" : message);
-        Report.event("UPDATE", "installer status " + code + ": " + message);
+        status = code == PackageInstaller.STATUS_SUCCESS ? "Installed."
+                : code == PackageInstaller.STATUS_FAILURE_ABORTED || message == null ? "Not installed: cancelled."
+                : "Not installed: " + message;
+        Report.event("UPDATE", name + " installer status " + code + ": " + message);
         return null;
+    }
+
+    /**
+     * Drops an offer that is installed by now. The installer's answer may not arrive when Car Probe isn't on the
+     * screen, and the launcher can update itself.
+     */
+    void forgetInstalled(Context c) {
+        Checks.Update u = offered;
+        if (busy || u == null || Checks.isUpdate(u, pkg, Installer.installedVersion(c, pkg))) return;
+        offered = null;
+        downloaded = null;
+        status = "";
+        apk(c).delete();
     }
 }

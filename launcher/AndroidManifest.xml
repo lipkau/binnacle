@@ -3,8 +3,8 @@
      updates. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="net.lipkau.binnacle.launcher"
-    android:versionCode="2"
-    android:versionName="0.2">
+    android:versionCode="3"
+    android:versionName="0.3">
 
     <!-- Names the connected phones and receives their signal and battery levels. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />

@@ -71,17 +71,24 @@ final class Media {
         onChange.run();
     }
 
-    /** What to show, or null: whatever plays, the radio first, and otherwise the radio before a paused app. */
-    MediaController current(String radioPackage) {
+    /**
+     * What to show, or null: whatever plays, the radio first, and otherwise the radio before a paused app. The Dynavin's
+     * radio never tells Android that it plays, so what the unit says about it decides between apps that don't play. An app
+     * that does play comes before it: the Dynavin home screen writes that text, and it can be old when that isn't running.
+     */
+    MediaController current(String radioPackage, Tuner tuner) {
         MediaController radio = null;
         MediaController playing = null;
         for (MediaController c : sessions) {
             if (radio == null && c.getPackageName().equals(radioPackage)) radio = c;
             if (playing == null && isPlaying(c)) playing = c;
         }
-        if (radio != null && (playing == null || isPlaying(radio))) return radio;
+        if (radio != null && isPlaying(radio)) return radio;
         if (playing != null) return playing;
-        return sessions.isEmpty() ? null : sessions.get(0);
+        if (tuner != null && tuner.band != null) return radio;
+        if (radio != null && tuner == null) return radio;
+        for (MediaController c : sessions) if (c != radio) return c;
+        return null;
     }
 
     static boolean isPlaying(MediaController c) {

@@ -10,6 +10,9 @@
     <string name="close">Close</string>
 
     <string name="finish_setup">Finish setup</string>
+    <string name="radio_band">%1$s radio</string>
+    <string name="speed">%1$d km/h</string>
+    <string name="speed_unit">km/h</string>
     <string name="open_radio">Tap to open the radio</string>
     <string name="previous">Previous</string>
     <string name="next">Next</string>

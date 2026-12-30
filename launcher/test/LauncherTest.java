@@ -1,6 +1,7 @@
 package net.lipkau.binnacle.launcher;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
@@ -28,6 +29,9 @@ import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Looper;
+import android.provider.Settings;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.GridView;
@@ -45,6 +49,11 @@ import org.robolectric.annotation.GraphicsMode;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /** What the dashboard shows and does on a simulated Android 14, on the smallest screen the unit might report. */
 @RunWith(RobolectricTestRunner.class)
@@ -73,7 +82,8 @@ public class LauncherTest {
         Activity home = home();
         assertEquals(View.VISIBLE, home.findViewById(R.id.finish_setup).getVisibility());
         assertEquals("Radio", text(home, R.id.title));
-        gone(home, R.id.previous, R.id.next, R.id.play_pause, R.id.phones);
+        gone(home, R.id.previous, R.id.next, R.id.play_pause, R.id.phones, R.id.favourites);
+        assertFalse(dial(home).contains("km/h"));
         screenshot(home, "first-start");
         home.findViewById(R.id.finish_setup).performClick();
         assertEquals(SetupActivity.class.getName(), shadowOf(app).getNextStartedActivity().getComponent().getClassName());
@@ -83,18 +93,158 @@ public class LauncherTest {
     public void radioShowsTheStationAndHasNoPause() throws Exception {
         allow();
         MediaController radio = session("com.vendor.radio", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "Radio Swiss Jazz", "Dave Brubeck: Take Five");
-        phone(PIXEL, "Pixel 10", 4, 3);
-        phone(IPHONE, "iPhone", 2, 5);
         Activity home = home();
         assertEquals("Radio Swiss Jazz", text(home, R.id.title));
-        gone(home, R.id.finish_setup, R.id.play_pause);
+        gone(home, R.id.finish_setup, R.id.play_pause, R.id.favourites);
         assertEquals(View.VISIBLE, home.findViewById(R.id.next).getVisibility());
-        screenshot(home, "radio");
 
         shadowOf(radio).setMetadata(metadata("SRF 3", null));
         shadowOf(radio).executeOnMetadataChanged(metadata("SRF 3", null));
         idle();
         assertEquals("SRF 3", text(home, R.id.title));
+    }
+
+    @Test
+    public void showsTheStationThatTheUnitPlaysAndFollowsTheBand() throws Exception {
+        allow();
+        phone(PIXEL, "Pixel 10", 4, 3);
+        phone(IPHONE, "iPhone", 2, 5);
+        // On the unit the radio has a session that says nothing.
+        session("com.vendor.radio", PlaybackState.STATE_NONE, 0, null, null);
+        set(UnitSettings.FM_FAVOURITES, fm(0, "Coast FM") + fm(105, "Radio Alto") + fm(184, "") + fm(203, "Lake 3"));
+        set(UnitSettings.DAB_FAVOURITES, dab("Harbour", "Harbour Radio") + dab("Jazz One", "Jazz One Digital"));
+        plays("FM", "Radio Alto");
+        Activity home = home();
+        assertEquals("FM radio", text(home, R.id.source));
+        assertEquals("Radio Alto", text(home, R.id.title));
+        gone(home, R.id.subtitle);
+        assertEquals(Arrays.asList("Coast FM", "Radio Alto", "105.9 MHz", "Lake 3"), favourites(home));
+        assertEquals("Radio Alto", lit(home));
+        set(UnitSettings.SPEED, "72");
+        screenshot(home, "radio");
+
+        plays("FM", "105.9MHZ");
+        assertEquals("105.9 MHz", text(home, R.id.title));
+        assertEquals("105.9 MHz", lit(home));
+        // Tuned to nothing.
+        plays("FM", "87.4MHZ");
+        assertEquals("FM radio", text(home, R.id.title));
+        gone(home, R.id.source, R.id.subtitle);
+        assertNull(lit(home));
+
+        plays("Dab", "Jazz One");
+        assertEquals("DAB radio", text(home, R.id.source));
+        assertEquals("Jazz One", text(home, R.id.title));
+        assertEquals(Arrays.asList("Harbour", "Jazz One"), favourites(home));
+        assertEquals("Jazz One", lit(home));
+        set(UnitSettings.DAB_FAVOURITES, dab("Harbour", "Harbour Radio") + dab("Jazz One", "") + dab("New", ""));
+        assertEquals(Arrays.asList("Harbour", "Jazz One", "New"), favourites(home));
+        // Two with the name that plays: it isn't known which one it is.
+        set(UnitSettings.DAB_FAVOURITES, dab("Jazz One", "") + dab("Jazz One", ""));
+        assertNull(lit(home));
+
+        plays("AM", "810KHZ");
+        assertEquals("AM radio", text(home, R.id.source));
+        assertEquals("810 kHz", text(home, R.id.title));
+        gone(home, R.id.favourites);
+    }
+
+    @Test
+    public void showsNoStationWhileSomethingElsePlays() throws Exception {
+        allow();
+        session("com.vendor.radio", PlaybackState.STATE_NONE, 0, null, null);
+        set(UnitSettings.FM_FAVOURITES, fm(105, "Radio Alto"));
+        plays("Tel", "A caller");
+        Activity home = home();
+        assertEquals("Radio", text(home, R.id.title));
+        assertEquals("Tap to open the radio", text(home, R.id.subtitle));
+        gone(home, R.id.source, R.id.favourites);
+
+        // The home screen that writes this setting may not be running, so an app that plays counts more.
+        plays("FM", "Radio Alto");
+        assertEquals("Radio Alto", text(home, R.id.title));
+        install("com.vendor.music", "Music");
+        MediaController music = session("com.vendor.music", PlaybackState.STATE_PLAYING, SKIP | PAUSE, "Take Five", "Dave Brubeck");
+        assertEquals("Take Five", text(home, R.id.title));
+        gone(home, R.id.favourites);
+        PlaybackState paused = new PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 0, 1).setActions(PAUSE).build();
+        shadowOf(music).setPlaybackState(paused);
+        shadowOf(music).executeOnPlaybackStateChanged(paused);
+        idle();
+        assertEquals("Radio Alto", text(home, R.id.title));
+        gone(home, R.id.play_pause);
+        plays("Usb", "Take Five");
+        assertEquals("Music", text(home, R.id.source));
+    }
+
+    @Test
+    public void leavesOutWhatItCannotRead() {
+        for (String unknown : new String[] {null, "", "Type: null\n", "Title: Radio Alto", "FM"}) assertNull(unknown, Tuner.parse(unknown));
+        assertNull(Tuner.parse("Type: Hologram\nTitle: Radio Alto\n").band);
+        for (String none : new String[] {"", "Radio", "NULL", "87.4MHZ", "108.1MHZ"}) {
+            Tuner tuner = Tuner.parse("Type: FM\nTitle: " + none + "\nPS: null\n");
+            assertEquals(Tuner.Band.FM, tuner.band);
+            assertNull(none, tuner.station);
+        }
+        assertNull(Tuner.parse("Type: Dab").station);
+        // The unit adds up decimal fractions.
+        assertEquals("87.8 MHz", Tuner.parse("Type: FM\nTitle: 87.80000000000001MHZ").station);
+
+        String good = fm(105, "Radio Alto");
+        assertEquals(Arrays.asList("Radio Alto"), Tuner.favourites(Tuner.Band.FM, good));
+        // An empty place in the list.
+        assertEquals(Arrays.asList("Radio Alto"), Tuner.favourites(Tuner.Band.FM, fm(-1, "") + good));
+        String[] unreadable = {null, "", "Radio Alto", good + "0000", good.substring(0, good.length() - 1), good + "FFFFFFFF", good + "7FFFFFFF",
+                good + item(item("1")), good + dab("Harbour", ""), good + item(item("1") + item("x") + item("1") + item("Lake 3") + item("1")),
+                "[{\"name\":\"Radio Alto\"}]"};
+        for (String list : unreadable) assertEquals(list, Collections.emptyList(), Tuner.favourites(Tuner.Band.FM, list));
+    }
+
+    @Test
+    public void anUnreadableListHidesOnlyThatList() throws Exception {
+        set(UnitSettings.FM_FAVOURITES, "v2:Radio Alto");
+        set(UnitSettings.DAB_FAVOURITES, dab("Harbour", ""));
+        plays("FM", "Radio Alto");
+        Activity home = home();
+        assertEquals("Radio Alto", text(home, R.id.title));
+        gone(home, R.id.favourites);
+        plays("Dab", "Harbour");
+        assertEquals(Arrays.asList("Harbour"), favourites(home));
+    }
+
+    @Test
+    public void showsOnlyASpeedThatIsAnnouncedAndFresh() throws Exception {
+        // Left from the last drive: the unit slept since.
+        set(UnitSettings.SPEED, "50");
+        app.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+        Activity home = home();
+        assertFalse(dial(home).contains("km/h"));
+
+        set(UnitSettings.SPEED, "0");
+        assertTrue(dial(home), dial(home).endsWith(", 0 km/h"));
+        pass(10 * UnitSettings.SPEED_EXPIRES_MS);
+        assertTrue(dial(home).endsWith(", 0 km/h"));
+
+        set(UnitSettings.SPEED, "49");
+        pass(UnitSettings.SPEED_EXPIRES_MS - 1);
+        assertTrue(dial(home).endsWith(", 49 km/h"));
+        set(UnitSettings.SPEED, "50");
+        pass(UnitSettings.SPEED_EXPIRES_MS - 1);
+        assertTrue(dial(home).endsWith(", 50 km/h"));
+        pass(1);
+        assertFalse(dial(home).contains("km/h"));
+
+        for (String wrong : new String[] {"65535", "-1", "301", "", "null", "12.5", null}) {
+            set(UnitSettings.SPEED, "51");
+            assertTrue(dial(home).endsWith(", 51 km/h"));
+            set(UnitSettings.SPEED, wrong);
+            assertFalse(wrong, dial(home).contains("km/h"));
+        }
+
+        set(UnitSettings.SPEED, "0");
+        app.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+        idle();
+        assertFalse(dial(home).contains("km/h"));
     }
 
     @Test
@@ -267,6 +417,53 @@ public class LauncherTest {
     private static MediaMetadata metadata(String title, String subtitle) {
         return new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle).build();
+    }
+
+    /** Writes a setting as the unit does, and tells the observers. */
+    private void set(String key, String value) throws Exception {
+        Settings.System.putString(app.getContentResolver(), key, value);
+        app.getContentResolver().notifyChange(Settings.System.getUriFor(key), null);
+        idle();
+    }
+
+    private void plays(String type, String title) throws Exception {
+        set(UnitSettings.PLAYING, "Type: " + type + "\nTitle: " + title + "\nLevel: 0\n");
+    }
+
+    private void pass(long ms) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms));
+    }
+
+    private static String item(String text) {
+        return String.format("%08X", text.length()) + text;
+    }
+
+    private static String fm(int step, String name) {
+        return item(item("1") + item(String.valueOf(step)) + item("4660") + item(name) + item("70"));
+    }
+
+    private static String dab(String name, String longName) {
+        return item(item("7") + item("2") + item("4660") + item("5") + item("11") + item("0") + item(name) + item(longName) + item("4661") + item("Sample Mux"));
+    }
+
+    private static List<String> favourites(Activity home) {
+        return Arrays.asList(text(home, R.id.favourites).replace('\u00a0', '~').split(" +")).stream()
+                .map(name -> name.replace('~', ' ')).collect(Collectors.toList());
+    }
+
+    /** The favourite marked as playing, or null. */
+    private static String lit(Activity home) {
+        Spanned line = (Spanned) ((TextView) home.findViewById(R.id.favourites)).getText();
+        ForegroundColorSpan[] spans = line.getSpans(0, line.length(), ForegroundColorSpan.class);
+        if (spans.length == 0) return null;
+        return line.subSequence(line.getSpanStart(spans[0]), line.getSpanEnd(spans[0])).toString().replace('\u00a0', ' ');
+    }
+
+    /** What the dial shows, which it describes while it draws. */
+    private static String dial(Activity home) {
+        View dial = home.findViewById(R.id.dial);
+        dial.draw(new Canvas(Bitmap.createBitmap(dial.getWidth(), dial.getHeight(), Bitmap.Config.ARGB_8888)));
+        return dial.getContentDescription().toString();
     }
 
     private void phone(String address, String name, int signal, int battery) {

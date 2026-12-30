@@ -71,17 +71,17 @@ final class UnitSettings {
 
     /**
      * What the unit says it plays, or null when it doesn't say. A text from before the unit slept or Binnacle started counts
-     * only if the radio runs and names the same station: in its media session (null without one), or in its own settings if
-     * the session is empty, as it is on the unit.
+     * only if the radio runs, has the same band selected and names the same station: in its media session (null without one),
+     * or in its own settings if the session is empty, as it is on the unit.
      */
     Tuner tuner(MediaController radio) {
         Tuner tuner = Tuner.parse(get(PLAYING));
         if (tuner == null || playingAnnounced) return tuner;
-        if (radio == null || tuner.band == null) return null;
+        if (radio == null || tuner.band == null || Tuner.selected(get(RADIO_BAND)) != tuner.band) return null;
         CharSequence title = Media.title(radio);
         if (!TextUtils.isEmpty(title)) return TextUtils.equals(title, tuner.station) ? tuner : null;
         String own = Tuner.station(get(tuner.band == Tuner.Band.DAB ? DAB_STATION : RADIO_STATION));
-        return Tuner.selected(get(RADIO_BAND)) == tuner.band && Objects.equals(own, tuner.station) ? tuner : null;
+        return Objects.equals(own, tuner.station) ? tuner : null;
     }
 
     /** The unit keeps one list for each band. The one for AM has never been seen filled, so it isn't read. */

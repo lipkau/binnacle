@@ -212,6 +212,25 @@ public class LauncherTest {
     }
 
     @Test
+    public void doesNotTakeAStationForTheOneWithItsNameOnTheOtherBand() throws Exception {
+        allow();
+        set(UnitSettings.FM_FAVOURITES, fm(105, "Radio Alto"));
+        set(UnitSettings.DAB_FAVOURITES, dab("Radio Alto", ""));
+        plays("FM", "Radio Alto");
+        Activity home = home();
+        app.sendBroadcast(new Intent(Intent.ACTION_SCREEN_OFF));
+        set(UnitSettings.RADIO_BAND, "4");
+        set(UnitSettings.DAB_STATION, "Radio Alto");
+        session("com.vendor.radio", PlaybackState.STATE_PLAYING, 0, "Radio Alto", null);
+        assertEquals("Radio", text(home, R.id.source));
+        assertEquals("Radio Alto", text(home, R.id.title));
+        gone(home, R.id.favourites);
+        plays("Dab", "Radio Alto");
+        assertEquals("DAB radio", text(home, R.id.source));
+        assertEquals("Radio Alto", lit(home));
+    }
+
+    @Test
     public void readsTheBandThatTheRadioSelected() {
         assertEquals(Tuner.Band.FM, Tuner.selected("1"));
         assertEquals(Tuner.Band.AM, Tuner.selected("2"));

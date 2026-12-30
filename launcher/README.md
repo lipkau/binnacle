@@ -30,7 +30,7 @@ Without them, or if Binnacle can't read one, that part is left out:
 
 - **Speed:** it appears with the first change after the unit wakes, so it can be missing until the car moves.
   The unit announces only changes, so the speed disappears after 15 seconds without one: at a longer stop, and sometimes at a very steady speed.
-- **Station:** what the unit wrote before it slept counts only if the radio is running and names the same station.
+- **Station:** what the unit wrote before it slept counts only if the radio is running, on the same band, and names the same station.
 - **Favourites:** next and previous step through these, for FM and DAB each.
   A saved FM station without a name shows its frequency.
   Three lines fit; a longer list starts further on, so that the station playing stays visible.

@@ -67,6 +67,9 @@ public final class MainActivity extends Activity {
     private static final int STEP_SCAN = 2;
     private static final int STEP_LAST = TITLES.length - 1;
 
+    /** The visible Car Probe, or null. Used only on the main thread. */
+    static MainActivity onScreen;
+
     private static volatile boolean scanning;
     private static volatile String scanProgress = "";
     private static volatile boolean browsed;
@@ -123,8 +126,6 @@ public final class MainActivity extends Activity {
         noticeUpdate();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(buildShell());
-        // The installer's answer starts the activity if it was closed meanwhile.
-        if (Updater.answered(getIntent()) != null) onNewIntent(getIntent());
     }
 
     /** After an update, Android may have turned notification access off. Step 1 shows it; go there if it is off. */
@@ -138,15 +139,6 @@ public final class MainActivity extends Activity {
     }
 
     @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        Updater updater = Updater.answered(intent);
-        if (updater == null) return;
-        Intent confirm = updater.onStatus(intent);
-        if (confirm != null) open(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
-
-    @Override
     protected void onResume() {
         super.onResume();
         render();
@@ -156,6 +148,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        onScreen = this;
         Connection.onScreen(true);
         Uploader.ensureScheduled(this);
         RecorderService service = RecorderService.instance;
@@ -166,6 +159,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (onScreen == this) onScreen = null;
         Connection.onScreen(false);
         RecorderService service = RecorderService.instance;
         String pkg = prefs.getString(Prefs.PHONE_APP, null);
@@ -278,7 +272,9 @@ public final class MainActivity extends Activity {
         titleView.setText(TITLES[step]);
         back.setVisibility(step == 0 ? View.INVISIBLE : View.VISIBLE);
         next.setVisibility(step == STEP_LAST ? View.INVISIBLE : View.VISIBLE);
-        if (step >= STEP_SCAN && step < STEP_LAST && RecorderService.instance == null) startRecording();
+        // A recording that was cut off goes on from any step, but one that the owner stopped only in the steps that need it.
+        boolean wanted = step >= STEP_SCAN && step < STEP_LAST || prefs.getBoolean(Prefs.RECORDING, false);
+        if (wanted && RecorderService.instance == null) startRecording();
         switch (step) {
             case 0: stepReady(); break;
             case 1: stepApps(); break;
@@ -317,7 +313,9 @@ public final class MainActivity extends Activity {
             return;
         }
         boolean recording = RecorderService.instance != null;
-        recordingLabel.setText(Report.driving() ? "● Drive mode · numbers only" : recording ? "● Recording · " + Report.eventCount() + " events" : "Not recording");
+        String missing = prefs.getString(Prefs.NOT_RECORDED, null);
+        recordingLabel.setText((Report.driving() ? "● Drive mode · numbers only" : recording ? "● Recording · " + Report.eventCount() + " events" : "Not recording")
+                + (missing == null ? "" : "\nNot recorded: " + missing));
         recordingLabel.setTextColor(recording ? GOOD : DIM);
         if (liveKey != null) liveKey.setText(lastKey);
         if (liveScan != null) {
@@ -392,7 +390,7 @@ public final class MainActivity extends Activity {
         permission("Bluetooth, phone status and notifications", Perms.bluetooth(this) && Perms.phoneState(this) && Perms.notifications(this), v ->
                 requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.READ_PHONE_STATE,
                         Manifest.permission.POST_NOTIFICATIONS}, REQUEST_PERMISSIONS));
-        permission("Notification access (reads the radio status)", Perms.notificationAccess(this), v -> openNotificationAccess());
+        permission("Notification access (reads the radio status, and lets a recording go on after the unit slept)", Perms.notificationAccess(this), v -> openNotificationAccess());
         permission("Usage access (sees which app is in front)", Perms.usageAccess(this), v -> open(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
         note("If Android says Restricted setting, tap OK and come back here. Then tap the button below, open the ⋮ menu at "
                 + "the top right, choose Allow restricted settings, and try again. The menu entry may appear only after "
@@ -668,6 +666,8 @@ public final class MainActivity extends Activity {
         body("1. Leave the radio playing, tap Ignition goes off now, and turn the ignition off.\n"
                 + "2. Wait until the screen has been off for 2 minutes.\n3. Start the car and touch nothing for 1 minute.\n"
                 + "4. Come back here, tap Back on, and answer below.");
+        note("Recording goes on by itself after the unit slept, if notification access is allowed in step 1. If a minute or more is "
+                + "missing, the top right says so.");
         LinearLayout row = row();
         row.addView(button("Ignition goes off now", true, v -> snapshot("ignition off")), weighted());
         row.addView(button("Back on", false, v -> snapshot("ignition back on")), weighted());
@@ -808,7 +808,7 @@ public final class MainActivity extends Activity {
         RecorderService service = RecorderService.instance;
         boolean running = service != null && service.driveRunning();
         if (Report.driving() && !running && Drive.status.isEmpty()) {
-            return "The drive was interrupted, probably by a restart. When parked, tap I'm parked below. What was recorded is kept.";
+            return "The drive was interrupted, probably because the unit slept or restarted. When parked, tap I'm parked below. What was recorded is kept.";
         }
         if (Report.driving() && !running) return Drive.status + " When parked, tap I'm parked below.";
         return Drive.status.isEmpty() ? "No drive recorded since Car Probe started" : Drive.status;
@@ -855,6 +855,7 @@ public final class MainActivity extends Activity {
         if (service != null) Report.write("final-media-at-stop.txt", service.mediaSnapshot());
         Report.event("REC", "stopped by the user");
         prefs.edit().putBoolean(Prefs.RECORDING, false).apply();
+        Interruption.forget(this);
         stopService(new Intent(this, RecorderService.class));
         render();
     }
@@ -1169,7 +1170,7 @@ public final class MainActivity extends Activity {
                 .setItems(labels, (d, which) -> {
                     String pkg = homes.get(which).activityInfo.packageName;
                     prefs.edit().putString(Prefs.HOME_APP, pkg).apply();
-                    Report.append("answers.txt", Prefs.HOME_APP + " = " + pkg);
+                    Answers.write(this, Prefs.HOME_APP, pkg);
                     render();
                 }).show();
     }
@@ -1205,7 +1206,7 @@ public final class MainActivity extends Activity {
         String[] labels = apps.values().toArray(new String[0]);
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(title).setItems(labels, (d, which) -> {
             prefs.edit().putString(key, packages[which]).apply();
-            Report.append("answers.txt", key + " = " + packages[which]);
+            Answers.write(this, key, packages[which]);
             render();
         }).show();
     }
@@ -1235,7 +1236,7 @@ public final class MainActivity extends Activity {
         return new Intent(action, Uri.parse("package:" + getPackageName()));
     }
 
-    private void open(Intent intent) {
+    void open(Intent intent) {
         try {
             startActivity(intent);
         } catch (RuntimeException e) {
@@ -1252,11 +1253,13 @@ public final class MainActivity extends Activity {
         label.setPadding(0, dp(10), 0, dp(6));
         content.addView(label);
         String current = prefs.getString("answer_" + key, null);
+        String earlier = current == null ? null : Answers.earlier(this, key);
+        if (earlier != null) note(earlier);
         LinearLayout row = row();
         for (String option : options) {
             row.addView(button(option, option.equals(current), v -> {
                 prefs.edit().putString("answer_" + key, option).apply();
-                Report.append("answers.txt", key + " = " + option);
+                Answers.write(this, key, option);
                 Report.event("ANSWER", key + " = " + option);
                 render();
             }), weighted());

@@ -16,14 +16,14 @@ import java.io.IOException;
 /**
  * Finds, checks and installs a newer Car Probe or the launcher from the server. Android asks the user to confirm every
  * install, and the app starts one only when the user asked while parked, because it needs a confirmation on the screen,
- * and installing Car Probe closes the app and stops a recording. Looking for a version and downloading it change
+ * and installing Car Probe closes the app and interrupts a recording. Looking for a version and downloading it change
  * nothing, so they need only a tap. The two apps share no state, file or installer answer, so neither can be taken for
  * the other.
  */
 final class Updater {
     static final Updater PROBE = new Updater("Car Probe", "net.lipkau.binnacle.probe", Server.PROBE, "update.apk",
             "net.lipkau.binnacle.probe.INSTALL_STATUS", "Car Probe is up to date.", "Car Probe is up to date.",
-            "Installing it closes Car Probe and stops the recording.");
+            "Installing it closes Car Probe. The recording goes on afterwards if notification access is still allowed.");
     /** The launcher updates itself once it is installed; this is how it gets onto the unit. */
     static final Updater LAUNCHER = new Updater("Launcher", "net.lipkau.binnacle.launcher", Server.LAUNCHER, "launcher.apk",
             "net.lipkau.binnacle.probe.LAUNCHER_INSTALL_STATUS", "The launcher is up to date.",
@@ -163,10 +163,10 @@ final class Updater {
         }, "update").start();
     }
 
-    /** Brings the installer's answer back to MainActivity. */
+    /** Brings the installer's answer to {@link InstallReceiver}, which only this app and Android can reach. */
     private PendingIntent answer(Context c, int session) {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-        return PendingIntent.getActivity(c, session, new Intent(c, MainActivity.class).setAction(action), flags);
+        return PendingIntent.getBroadcast(c, session, new Intent(c, InstallReceiver.class).setAction(action), flags);
     }
 
     /** Whose installation the intent has the installer's answer to, or null if it is another intent. */
@@ -174,16 +174,25 @@ final class Updater {
         return PROBE.action.equals(intent.getAction()) ? PROBE : LAUNCHER.action.equals(intent.getAction()) ? LAUNCHER : null;
     }
 
-    /** Called with the installer's answer. Returns the confirmation screen to show, if Android wants the user's OK. */
-    Intent onStatus(Intent intent) {
+    /** Shows Android's question, but only over Car Probe: whoever left it for another app may be driving by now. */
+    void onAnswer(Context context, Intent intent) {
         int code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-        if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) return intent.getParcelableExtra(Intent.EXTRA_INTENT);
+        if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            MainActivity screen = MainActivity.onScreen;
+            if (screen != null) {
+                screen.open(intent.getParcelableExtra(Intent.EXTRA_INTENT));
+            } else {
+                context.getPackageManager().getPackageInstaller()
+                        .abandonSession(intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0));
+                status = "Not installed, because you left Car Probe. Tap install again.";
+            }
+            return;
+        }
         String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         status = code == PackageInstaller.STATUS_SUCCESS ? "Installed."
                 : code == PackageInstaller.STATUS_FAILURE_ABORTED || message == null ? "Not installed: cancelled."
                 : "Not installed: " + message;
         Report.event("UPDATE", name + " installer status " + code + ": " + message);
-        return null;
     }
 
     /**

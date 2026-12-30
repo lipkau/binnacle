@@ -46,6 +46,19 @@ final class Redact {
             "odo", "odometer", "mileage", "milage", "distance", "dist", "trip", "total", "alt", "pos", "position", "time",
             "timestamp", "stamp", "epoch", "utc", "date", "millis", "ms"));
 
+    /** Keys that hold who is calling, such as Dynavin's DPhone_call_name and DPhone_call_number. */
+    private static final Pattern CALLER_KEY = Pattern.compile("(?i)(phone|call).*(name|num)");
+    /** What the unit stores about phones and calls can name a contact. */
+    private static final Pattern PHONE_KEY = Pattern.compile("(?i)phone|call");
+    private static final Pattern PLAIN = Pattern.compile("true|false|-?\\d{0,6}");
+    /** The caller as Car Probe 2.8 and earlier could write it, in settings.txt and in a drive. */
+    private static final Pattern OLD_CALLER = Pattern.compile(
+            "(?m)^((?:\\d+\\tsetting/\\w+\\t)?DPhone_call_(?:name|number)[=\\t])(?!<).+$");
+
+    static final String HIDDEN = "<redacted>";
+    static final String FILLED = "<filled>";
+    static final String EMPTY = "<empty>";
+
     private Redact() {}
 
     static String mac(String s) {
@@ -77,13 +90,35 @@ final class Redact {
         return key != null && PRIVATE_KEY.matcher(key).find();
     }
 
+    /** True for keys whose values name a caller, however short: "110" is a number too. */
+    static boolean callerKey(String key) {
+        return key != null && CALLER_KEY.matcher(key).find();
+    }
+
+    /** All that a report may say about the value of a {@link #callerKey}. */
+    static String filled(Object value) {
+        return value == null || value.toString().trim().isEmpty() ? EMPTY : FILLED;
+    }
+
+    /** One of the unit's settings, as the scan and the timeline may show it. */
+    static String setting(String key, String value) {
+        if (callerKey(key)) return filled(value);
+        if (value != null && PHONE_KEY.matcher(key).find() && !PLAIN.matcher(value).matches()) return "<text>";
+        return value(key, value);
+    }
+
+    /** Takes the caller out of a file that an earlier version wrote. */
+    static String oldCaller(String file) {
+        return OLD_CALLER.matcher(file).replaceAll("$1" + FILLED);
+    }
+
     /** True for keys whose text may be a message; see {@link #MESSAGE_KEY}. */
     static boolean messageKey(String key) {
         return key != null && MESSAGE_KEY.matcher(key).find();
     }
 
     static boolean sensitiveKey(String key) {
-        return privateKey(key) || messageKey(key);
+        return privateKey(key) || callerKey(key) || messageKey(key);
     }
 
     /** True for keys such as odometer, gpsLat or eventTimestamp, whose values may be large numbers but no phone number. */
@@ -107,6 +142,6 @@ final class Redact {
     }
 
     static String value(String key, String value) {
-        return sensitiveKey(key) || locationKey(key) ? "<redacted>" : text(value);
+        return sensitiveKey(key) || locationKey(key) ? HIDDEN : text(value);
     }
 }

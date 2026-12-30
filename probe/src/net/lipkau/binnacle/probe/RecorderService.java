@@ -61,11 +61,13 @@ import java.util.TreeSet;
 public final class RecorderService extends Service {
     static final String WHY_BOOT = "boot";
     static final String WHY_USER = "user";
+    static final String WHY_LISTENER = "notification access came back";
     static volatile RecorderService instance;
 
     private static final String EXTRA_WHY = "why";
     private static final String CHANNEL = "recording";
     private static final int NOTIFICATION_ID = 1;
+    private static final int STOPPED_ID = 2;
     private static final long POLL_MS = 2000;
     private static final long BOOT_LOOKBACK_MS = 10 * 60 * 1000;
     private static final int ACTIONS_PER_RECEIVER = 200;
@@ -102,6 +104,7 @@ public final class RecorderService extends Service {
     private String lastUsb = "";
     private String lastPlayback = "";
     private boolean bluetoothReady;
+    private long lastBeat;
     private String lastCall = "";
 
     private final Runnable poll = new Runnable() {
@@ -112,6 +115,10 @@ public final class RecorderService extends Service {
             safe("bluetooth", RecorderService.this::pollBluetooth);
             safe("calls", RecorderService.this::pollCalls);
             safe("media", media::attach);
+            if (SystemClock.elapsedRealtime() - lastBeat >= Interruption.BEAT_MS) {
+                lastBeat = SystemClock.elapsedRealtime();
+                Interruption.beat(RecorderService.this);
+            }
             handler.postDelayed(this, POLL_MS);
         }
     };
@@ -120,15 +127,42 @@ public final class RecorderService extends Service {
         context.startForegroundService(new Intent(context, RecorderService.class).putExtra(EXTRA_WHY, why));
     }
 
+    /** Goes on with a recording that the owner didn't stop. Android may refuse that in the background. */
+    static void resume(Context context, String why) {
+        if (!Prefs.get(context).getBoolean(Prefs.RECORDING, false)) return;
+        try {
+            start(context, why);
+        } catch (RuntimeException e) {
+            refused(context, why, e);
+        }
+    }
+
+    /** Says in the report and on the screen that nothing is recorded until the owner opens Car Probe. */
+    private static void refused(Context context, String why, RuntimeException e) {
+        Report.event("REC", "Android did not let the recording go on (" + why + "): " + e);
+        context.getSystemService(NotificationManager.class).notify(STOPPED_ID, notification(context, "Car Probe stopped recording", "Tap to go on")
+                .setAutoCancel(true).build());
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
-        instance = this;
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTIFICATION_ID, notification());
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIFICATION_ID, notification());
+            }
+        } catch (IllegalStateException e) {
+            // Android restarted the service by itself, but doesn't let it run from the background.
+            refused(this, "restart", e);
+            stopSelf();
+            return;
         }
+        instance = this;
+        getSystemService(NotificationManager.class).cancel(STOPPED_ID);
+        safe("interruption", () -> Interruption.check(this));
+        lastBeat = SystemClock.elapsedRealtime();
         audio = getSystemService(AudioManager.class);
         media = new MediaWatcher(this, handler);
         settings = new SettingsWatch(this);
@@ -144,6 +178,7 @@ public final class RecorderService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (instance != this) return START_NOT_STICKY;
         String why = intent == null ? "restart" : intent.getStringExtra(EXTRA_WHY);
         Report.event("REC", "recording started: " + why + " uptime=" + SystemClock.elapsedRealtime() / 1000 + "s");
         if (WHY_BOOT.equals(why)) lastUsage = System.currentTimeMillis() - BOOT_LOOKBACK_MS;
@@ -205,6 +240,10 @@ public final class RecorderService extends Service {
 
     @Override
     public void onDestroy() {
+        if (instance != this) {
+            super.onDestroy();
+            return;
+        }
         Drive d = drive;
         if (d != null) d.stop("recording stopped");
         handler.removeCallbacksAndMessages(null);
@@ -619,16 +658,18 @@ public final class RecorderService extends Service {
     }
 
     private Notification notification() {
+        return notification(this, "Car Probe is recording", "Tap to return to the test").setOngoing(true).build();
+    }
+
+    private static Notification.Builder notification(Context context, String title, String text) {
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Recording", NotificationManager.IMPORTANCE_LOW);
-        getSystemService(NotificationManager.class).createNotificationChannel(channel);
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, CHANNEL)
+        context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+        PendingIntent open = PendingIntent.getActivity(context, 0, new Intent(context, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_probe)
-                .setContentTitle("Car Probe is recording")
-                .setContentText("Tap to return to the test")
-                .setContentIntent(open)
-                .setOngoing(true)
-                .build();
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(open);
     }
 
     private interface Action {

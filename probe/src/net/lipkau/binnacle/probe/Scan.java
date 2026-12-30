@@ -360,7 +360,7 @@ final class Scan {
                     new String[] {"name", "value"}, null, null, null)) {
                 while (cursor != null && cursor.moveToNext()) {
                     String key = cursor.getString(0);
-                    s.append(key).append('=').append(Redact.value(key, cursor.getString(1))).append('\n');
+                    s.append(key).append('=').append(Redact.setting(key, cursor.getString(1))).append('\n');
                 }
             } catch (Throwable t) {
                 s.append("unreadable: ").append(t).append('\n');

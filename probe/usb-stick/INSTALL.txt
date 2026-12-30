@@ -15,7 +15,8 @@ Car Probe: diagnostic app for the Dynavin
    If notification access says "Restricted setting": tap OK, go back to step 1,
    tap "Open Car Probe app info", then the three dots at the top right,
    then "Allow restricted settings". Then tap Allow again.
-   Check notification access in step 1 after every update.
+   Check notification access in step 1 after every update. Without it, a recording
+   doesn't go on by itself after the Dynavin slept.
 4. Open Car Probe and follow the 13 steps. Steps 1-11 take about 40 minutes, car parked,
    both phones with you. Run the scan in step 3 again, even if you ran it before.
    Step 3 also has an optional camera test: tap it while parked, allow the camera,

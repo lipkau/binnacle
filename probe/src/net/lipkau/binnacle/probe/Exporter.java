@@ -74,7 +74,7 @@ final class Exporter {
         File partial = new File(folder(c), "binnacle-probe-report-" + stamp + ".zip.part");
         // On the writer thread: events that arrive while zipping wait, instead of changing a file half-way through.
         Report.exclusive(() -> {
-            maskOldAddresses();
+            cleanOldFiles();
             try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(partial))) {
                 addTree(out, Report.dir(), "");
                 if (includeApks) addApks(c, out);
@@ -86,14 +86,24 @@ final class Exporter {
         return zip;
     }
 
-    /** Car Probe 2.6 and earlier wrote the phones' full Bluetooth addresses to this file, and it is only ever added to. */
-    private static void maskOldAddresses() throws IOException {
-        File file = new File(Report.dir(), MediaBrowse.FILE);
+    /**
+     * Files from earlier versions stay in the report. Up to 2.6 they could have the phones' full Bluetooth addresses, and
+     * up to 2.8 the caller of a call during a scan or a drive. Up to 2.8, answers had no date.
+     */
+    private static void cleanOldFiles() throws IOException {
+        rewrite(new File(Report.dir(), MediaBrowse.FILE), Redact::mac);
+        rewrite(new File(Report.dir(), "settings.txt"), Redact::oldCaller);
+        File[] drives = new File(Report.dir(), Drive.FOLDER).listFiles();
+        if (drives != null) for (File drive : drives) rewrite(drive, Redact::oldCaller);
+        rewrite(new File(Report.dir(), Answers.FILE), Answers::markOld);
+    }
+
+    private static void rewrite(File file, java.util.function.UnaryOperator<String> change) throws IOException {
         if (!file.exists()) return;
         java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
         String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), utf8);
-        String masked = Redact.mac(text);
-        if (!masked.equals(text)) java.nio.file.Files.write(file.toPath(), masked.getBytes(utf8));
+        String changed = change.apply(text);
+        if (!changed.equals(text)) java.nio.file.Files.write(file.toPath(), changed.getBytes(utf8));
     }
 
     private interface Collector {

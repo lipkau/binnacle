@@ -12,9 +12,24 @@ notification texts and messages are left out.
 
 While recording, the timeline also notes when the unit changes one of its own settings, such as the station name, the speed or the setup of the buttons.
 Each entry says whether Android announced the change or Car Probe found it by looking, because that decides how a launcher can follow the station.
-Text in settings about phones or calls is left out.
+A setting that keeps changing, such as the speed, gets an entry about every five seconds, which says how many changes before it were left out.
+Changes to a value that the report hides anyway, such as the direction the car points in, are not noted.
+Text in settings about phones or calls is left out, in the scan, in the timeline and in a drive recording.
+For the caller's name and number, the report has only whether the unit filled them in, and beside that the state of the call.
 Step 6 asks for one button press at a time and shows what reached Car Probe, and step 11 repeats that for the extra button with each home app.
 For a Bluetooth call the timeline has its direction, when it was answered and ended, and the last button seen before that, but never the number.
+
+The unit ends Car Probe when it goes to sleep.
+A recording then goes on by itself, if notification access is allowed in step 1, because Android brings Car Probe back for that.
+Otherwise it goes on when you open Car Probe.
+The timeline says how many seconds are missing and how Android says it ended Car Probe, and the app shows a gap of a minute or more at the top right.
+If Android refuses to let the recording go on, Car Probe says so in a notification.
+A recording that you stopped stays stopped, until you open one of the steps 3 to 12 yourself.
+A drive recording doesn't go on by itself, because Android allows GPS only to an app that was started on the screen.
+
+`answers.txt` has the time and the Car Probe version of each answer.
+Answers from version 2.8 or earlier have neither, and are marked as such.
+On the screen, a question that you answered with another version says which one.
 
 For call quality, the report lists the unit's microphones and its audio configuration files, and records which input
 calls and voice control use and whether a call uses wideband speech. The optional microphone level test in step 8 needs

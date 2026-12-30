@@ -27,6 +27,30 @@ public final class LogicTest {
         check("local number masked", Redact.text("from 0170/1234567").equals("from <number>"));
         check("address kept", Redact.text("ip 192.168.43.1").equals("ip 192.168.43.1"));
         check("caller key redacted", "<redacted>".equals(Redact.value("caller_name", "Anna")));
+        check("caller in a setting only filled or empty", "<filled>".equals(Redact.setting("DPhone_call_name", "Anna"))
+                && "<filled>".equals(Redact.setting("DPhone_call_number", "110")) && "<empty>".equals(Redact.setting("DPhone_call_number", ""))
+                && "<empty>".equals(Redact.setting("DPhone_call_name", null)));
+        check("call status kept", "2".equals(Redact.setting("DPhone_call_status", "2")) && "".equals(Redact.setting("DPhone_call_status", "")));
+        check("other text about phones hidden", "<text>".equals(Redact.setting("DPhone_call_status", "Anna")));
+        check("volume of the phone kept", "12".equals(Redact.setting("DSetting_SettingAudio_volume_max_phone", "12")));
+        check("station setting kept", "hr3".equals(Redact.setting("DSetting_Menu_dab_title", "hr3")));
+        check("bearing hidden", Redact.HIDDEN.equals(Redact.setting("DSetting_GPS_bearing", "12.5")));
+        check("caller in a broadcast hidden", "<redacted>".equals(Redact.value("DPhone_call_name", "Anna")) && Redact.sensitiveKey("callNumber"));
+        for (String key : new String[] {"DPhone_call_number", "DPhone_call_name"}) {
+            String line = "5\tsetting/system\t" + key + "\t";
+            for (String old : new String[] {"[0,73,23]", "110", "<text>1", "<110>"}) {
+                check("caller taken out of an old drive: " + old, (line + "<filled>\n6\tgps\tlat\t1").equals(Redact.oldCaller(line + old + "\n6\tgps\tlat\t1")));
+            }
+            for (String marker : new String[] {"<text>", "<large>", "<empty>"}) check("marker kept", (line + marker).equals(Redact.oldCaller(line + marker)));
+        }
+        // What 2.8 made of the names "Alice=123" and "Alice=123456789".
+        for (String value : new String[] {"123", "<large>"}) {
+            String name = "5\tsetting/system\tDPhone_call_name\t<text>\n";
+            String part = "5\tsetting/system\tDPhone_call_name.Alice\t" + value;
+            check("no name in the key: " + value, name.equals(Redact.oldCaller(name + part))
+                    && (name + "6\tgps\tlat\t1").equals(Redact.oldCaller(name + part + "\n6\tgps\tlat\t1")));
+        }
+        check("call status of an old drive kept", "5\tsetting/system\tDPhone_call_status\t2".equals(Redact.oldCaller("5\tsetting/system\tDPhone_call_status\t2")));
         // The Bluetooth AG_EVENT broadcast carries the phone's own number here.
         check("subscriber key redacted", "<redacted>".equals(Redact.value("android.bluetooth.headsetclient.extra.SUBSCRIBER_INFO", "anna")));
         check("message key redacted", "<redacted>".equals(Redact.value("msg_body", "hi")));
@@ -77,6 +101,12 @@ public final class LogicTest {
         drive("message key hides text", "msg_body", "see you at 5", "msg_body=<text>");
         drive("caller private", "caller_name", 5, "caller_name=<private>");
         drive("number private", "phone_number", 1701234567L, "phone_number=<private>");
+        for (String number : new String[] {"110", "00491701234567", "+491701234567", "Anna"}) {
+            drive("caller only filled", "DPhone_call_number", number, "DPhone_call_number=<filled>");
+        }
+        drive("no caller", "DPhone_call_name", "", "DPhone_call_name=<empty>");
+        drive("call status kept", "DPhone_call_status", "2", "DPhone_call_status=2");
+        drive("caller inside text hidden", "data", "{\"callNumber\":110}", "data=<text> data.callNumber=<private>");
         drive("json numbers kept", "data", "{\"speed\":87,\"lat\":50.11,\"road\":\"Hauptweg\"}", "data=<text> data.speed=87 data.lat=50.11");
         drive("json caller hidden", "data", "{\"caller\":1701234567}", "data=<text> data.caller=<private>");
         drive("can frame kept", "data", new byte[] {46, 35, 4, -1, 0, 87}, "data=[46,35,4,-1,0,87]");
@@ -137,9 +167,40 @@ public final class LogicTest {
         check("levels: nothing received", new Levels(16000).summary().equals("no sound received"));
 
         hardware();
+        pace();
 
         System.out.println(failures == 0 ? "All checks passed (" + strings.size() + " dex strings read)" : failures + " checks failed");
         System.exit(failures == 0 ? 0 : 1);
+    }
+
+    /** One hour of a speed that changes every 0.6 s, as on the unit, and then stands still. */
+    private static void pace() {
+        Pace speed = new Pace();
+        int entries = 0, leftOut = 0, changes = 0;
+        long last = 0, longest = 0;
+        for (long now = 1_000_000; now < 1_000_000 + 3_600_000; now += 600) {
+            changes++;
+            int before = speed.next(now, true);
+            if (before < 0) continue;
+            entries++;
+            leftOut += before;
+            longest = Math.max(longest, last == 0 ? 0 : now - last);
+            last = now;
+        }
+        check("the whole hour is covered: " + entries + " entries, longest pause " + longest, longest <= 6_000 && last > 1_000_000 + 3_590_000);
+        check("a constant change doesn't fill the timeline: " + entries, entries < 750);
+        while (speed.waiting()) {
+            int before = speed.next(last += 1_000, false);
+            if (before < 0) continue;
+            entries++;
+            leftOut += before;
+        }
+        check("every change is written or counted", entries + leftOut == changes);
+
+        Pace call = new Pace();
+        boolean all = true;
+        for (int i = 0; i < Pace.BURST; i++) all &= call.next(1_000_000 + i * 100, true) == 0;
+        check("a call's quick changes all go through", all && !call.waiting());
     }
 
     private static void hardware() throws Exception {

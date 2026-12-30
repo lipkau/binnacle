@@ -209,7 +209,7 @@ final class Drive {
             } catch (RuntimeException e) {
                 value = null;
             }
-            boolean hidden = Redact.privateKey(key);
+            boolean hidden = Redact.privateKey(key) || Redact.callerKey(key);
             if (value instanceof Bundle && depth < 2 && !hidden) {
                 extras(action, prefix + (key.matches("[A-Za-z0-9_]{1,40}") ? key : "<key>") + ".", (Bundle) value, depth + 1);
             } else {
@@ -320,7 +320,7 @@ final class Drive {
         String now = String.valueOf(value);
         String before = polled.put(source + "|" + key, now);
         if (!baseline && now.equals(before)) return;
-        DriveFilter.collect(key, now, (k, v) -> {
+        DriveFilter.collect(key, value, (k, v) -> {
             if (!baseline || !DriveFilter.TEXT.equals(v)) unit(source, k, v);
         });
     }

@@ -8,6 +8,10 @@ final class Prefs {
     static final String PHONE_APP = "phone_app";
     static final String HOME_APP = "home_app";
     static final String RECORDING = "recording";
+    /** When the running recording was last alive. Absent once the owner stopped it. */
+    static final String RECORDED_UNTIL = "recorded_until";
+    /** The last longer time that a recording missed, as shown at the top right. */
+    static final String NOT_RECORDED = "not_recorded";
     /** Renamed whenever the scan collects more, so an update asks for a new scan. */
     static final String SCAN_DONE = "scan_done_v2";
     /** Set from the start of a drive until the user says the car is parked, including over a restart. */

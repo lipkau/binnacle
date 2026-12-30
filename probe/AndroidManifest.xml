@@ -3,8 +3,8 @@
      updates. 2.0 moved from app.carprobe.dynavin; see CONTRIBUTING.md. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="net.lipkau.binnacle.probe"
-    android:versionCode="13"
-    android:versionName="2.8">
+    android:versionCode="14"
+    android:versionName="2.9">
 
     <!-- Only for the probe server. Small reports upload by themselves; connecting this car, uploading large reports and
          fetching updates start with a tap. -->
@@ -90,6 +90,8 @@
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
+
+        <receiver android:name=".InstallReceiver" android:exported="false" />
 
         <!-- Gives the launcher this car's credential. It refuses every app that isn't signed with Car Probe's key. -->
         <provider

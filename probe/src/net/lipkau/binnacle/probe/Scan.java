@@ -56,6 +56,9 @@ import java.util.zip.ZipFile;
 /** One-off, read-only inventory of the head unit. Each section fails independently. */
 final class Scan {
     static final String ACTIONS_FILE = "candidate-actions.txt";
+    static final String SETTINGS_FILE = "settings.txt";
+    /** The first line of every settings.txt since 2.9. An earlier one can name a caller. */
+    static final String WITHOUT_CALLER = "Callers are left out: <filled> or <empty> is all there is about them.\n";
 
     private static final int MAX_DEEP_PACKAGES = 80;
     private static final int MAX_STRINGS_PER_PACKAGE = 30000;
@@ -91,7 +94,7 @@ final class Scan {
         section(progress, failed, status, "System details", () -> Report.write("system.txt", system(c)));
         section(progress, failed, status, "System properties", () -> Report.write("props.txt", props()));
         section(progress, failed, status, "System services and folders", () -> Report.write("shell.txt", shell()));
-        section(progress, failed, status, "System settings", () -> Report.write("settings.txt", settings(c)));
+        section(progress, failed, status, "System settings", () -> Report.write(SETTINGS_FILE, settings(c)));
         section(progress, failed, status, "Bluetooth and USB", () -> Report.write("connections.txt", connections(c)));
         section(progress, failed, status, "Microphones and audio setup", () -> {
             Report.write("audio/inputs.txt", Audio.inputs(c));
@@ -352,15 +355,15 @@ final class Scan {
         }
     }
 
-    private static String settings(Context c) {
-        StringBuilder s = new StringBuilder();
+    static String settings(Context c) {
+        StringBuilder s = new StringBuilder(WITHOUT_CALLER);
         for (String table : new String[] {"system", "global", "secure"}) {
             s.append("== ").append(table).append(" ==\n");
             try (Cursor cursor = c.getContentResolver().query(Uri.parse("content://settings/" + table),
                     new String[] {"name", "value"}, null, null, null)) {
                 while (cursor != null && cursor.moveToNext()) {
                     String key = cursor.getString(0);
-                    s.append(key).append('=').append(Redact.value(key, cursor.getString(1))).append('\n');
+                    s.append(key).append('=').append(Redact.setting(key, cursor.getString(1))).append('\n');
                 }
             } catch (Throwable t) {
                 s.append("unreadable: ").append(t).append('\n');

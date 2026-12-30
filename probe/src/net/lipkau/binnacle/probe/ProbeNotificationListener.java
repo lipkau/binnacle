@@ -4,13 +4,19 @@ import android.app.Notification;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
-/** Grants access to media sessions. Notification titles and texts are deliberately not recorded. */
+/** Grants access to media sessions, and resumes a recording that was cut off. Notification titles and texts are deliberately not recorded. */
 public final class ProbeNotificationListener extends NotificationListenerService {
     @Override
     public void onListenerConnected() {
         Report.event("NOTIFY", "listener connected");
         RecorderService service = RecorderService.instance;
-        if (service != null) service.onNotificationAccess();
+        if (service != null) {
+            service.onNotificationAccess();
+            return;
+        }
+        // The unit ends Car Probe when it goes to sleep, and Android brings back only this service. Being bound by the
+        // system, it may start the recorder from the background, which the recorder's own restart may not.
+        RecorderService.resume(this, RecorderService.WHY_LISTENER);
     }
 
     @Override

@@ -17,11 +17,6 @@ public final class BootReceiver extends BroadcastReceiver {
             prefs.edit().putLong(Prefs.LAST_BOOT, bootedAt).putInt(Prefs.BOOTS, prefs.getInt(Prefs.BOOTS, 0) + 1).apply();
         }
         Uploader.schedule(context);
-        if (!prefs.getBoolean(Prefs.RECORDING, false)) return;
-        try {
-            RecorderService.start(context, RecorderService.WHY_BOOT);
-        } catch (RuntimeException e) {
-            Report.error("start recording after boot", e);
-        }
+        RecorderService.resume(context, RecorderService.WHY_BOOT);
     }
 }

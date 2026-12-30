@@ -37,6 +37,8 @@ final class DriveFilter {
         String name = KEY.matcher(key).matches() ? key : "<key>";
         if (Redact.privateKey(key)) {
             sink.put(name, PRIVATE);
+        } else if (Redact.callerKey(key)) {
+            sink.put(name, Redact.filled(value));
         } else if (value instanceof Boolean) {
             sink.put(name, value.toString());
         } else if (value instanceof Float) {
@@ -96,7 +98,7 @@ final class DriveFilter {
         Matcher pairs = PAIR.matcher(s);
         while (pairs.find()) {
             String inner = pairs.group(1) != null ? pairs.group(1) : pairs.group(2);
-            sink.put(name + "." + inner, Redact.privateKey(inner) ? PRIVATE : number(pairs.group(3), inner));
+            sink.put(name + "." + inner, Redact.privateKey(inner) || Redact.callerKey(inner) ? PRIVATE : number(pairs.group(3), inner));
         }
     }
 

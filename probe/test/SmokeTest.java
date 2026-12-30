@@ -117,6 +117,7 @@ public class SmokeTest {
     @Before
     public void setUp() {
         app = RuntimeEnvironment.getApplication();
+        RecorderService.instance = null;
         installLaunchable("com.vendor.dabradio", "DAB Radio");
         installLaunchable("com.zjinnova.zlink", "ZLink");
         installHome("com.vendor.launcher", "Car Home");
@@ -544,6 +545,9 @@ public class SmokeTest {
         UnitSettings.values.put(SettingsWatch.DAB_STATION, "hr3");
         UnitSettings.values.put("DSetting_phone_last", "Anna");
         UnitSettings.values.put("volume_music", "5");
+        UnitSettings.values.put("DSetting_GPS_bearing", "10.5");
+        UnitSettings.values.put("DPhone_call_name", "");
+        UnitSettings.values.put("DPhone_call_status", "0");
         Robolectric.setupContentProvider(UnitSettings.class, "settings");
         SettingsWatch watch = new SettingsWatch(app);
         watch.start();
@@ -552,10 +556,14 @@ public class SmokeTest {
         Thread.sleep(300);
         UnitSettings.values.put("DSetting_phone_last", "Berta");
         UnitSettings.values.put("volume_music", "6");
+        UnitSettings.values.put("DSetting_GPS_bearing", "11.5");
+        UnitSettings.values.put("DPhone_call_name", "Clara");
+        UnitSettings.values.put("DPhone_call_status", "2");
         UnitSettings.values.put(SettingsWatch.DAB_STATION, "hr1");
         idleFor(Duration.ofSeconds(11));
         waitForSetting(watch, SettingsWatch.DAB_STATION, "hr1");
         waitForSetting(watch, "DSetting_phone_last", "Berta");
+        waitForSetting(watch, "DSetting_GPS_bearing", "11.5");
         UnitSettings.values.put(SettingsWatch.DAB_STATION, "hr4");
         app.getContentResolver().notifyChange(Uri.parse("content://settings/system/" + SettingsWatch.DAB_STATION), null);
         Thread.sleep(100);
@@ -568,8 +576,228 @@ public class SmokeTest {
         assertTrue(timeline, timeline.contains(SettingsWatch.DAB_STATION + "=hr1 (found by polling)"));
         assertTrue(timeline, timeline.contains(SettingsWatch.DAB_STATION + "=hr4 (notified)"));
         assertTrue(timeline, timeline.contains("DSetting_phone_last=<text>"));
-        assertFalse("no contact", timeline.contains("Berta"));
+        assertFalse("no contact", timeline.contains("Berta") || timeline.contains("Clara"));
+        assertTrue(timeline, timeline.contains("DPhone_call_name=<filled>") && timeline.contains("DPhone_call_status=2"));
+        assertFalse("a hidden value only fills the timeline", timeline.contains("bearing"));
         assertFalse("only the unit's own settings", timeline.contains("volume_music"));
+        assertNoCrash();
+    }
+
+    @Test
+    public void aSettingThatKeepsChangingIsNotCutOff() throws Exception {
+        UnitSettings.values.clear();
+        UnitSettings.values.put("DSetting_Can_speedValue", "0");
+        Robolectric.setupContentProvider(UnitSettings.class, "settings");
+        SettingsWatch watch = new SettingsWatch(app);
+        watch.start();
+        waitForSetting(watch, "DSetting_Can_speedValue", "0");
+        Thread.sleep(300);
+        // More changes than went through before 2.9, without a pause.
+        for (int i = 1; i <= 600; i++) {
+            UnitSettings.values.put("DSetting_Can_speedValue", String.valueOf(i));
+            watch.check();
+        }
+        String first = timeline();
+        assertTrue(first, first.contains("DSetting_Can_speedValue=1 ") && first.contains("DSetting_Can_speedValue=" + Pace.BURST + " "));
+        assertFalse("held back", first.contains("DSetting_Can_speedValue=600"));
+        android.os.SystemClock.sleep(Pace.EVERY_MS);
+        watch.check();
+        watch.stop();
+        String timeline = timeline();
+        assertTrue(timeline, timeline.contains("DSetting_Can_speedValue=600 (found by polling), 579 changes before it left out"));
+        assertEquals("entries", Pace.BURST + 1, timeline.split("DSetting_Can_speedValue=", -1).length - 1);
+    }
+
+    @Test
+    public void theCallerReachesNoFileOfTheReport() throws Exception {
+        grantEverything();
+        String number = "00491701234567";
+        UnitSettings.values.clear();
+        UnitSettings.values.put("DPhone_call_name", "Clara");
+        UnitSettings.values.put("DPhone_call_number", number);
+        UnitSettings.values.put("DPhone_call_status", "2");
+        Robolectric.setupContentProvider(UnitSettings.class, "settings");
+        // What Car Probe 2.8 could have left behind.
+        Report.append(Drive.FOLDER + "/drive-old.tsv", "5\tsetting/system\tDPhone_call_number\t[0,73,23,1,35,69,103]");
+        Scan.run(app, progress -> { });
+        Drive drive = new Drive(app);
+        drive.start("test");
+        Thread.sleep(500);
+        drive.stop("test");
+        ServiceController<RecorderService> service = Robolectric.buildService(RecorderService.class,
+                new Intent().putExtra("why", RecorderService.WHY_USER)).create().startCommand(0, 1);
+        app.sendBroadcast(new Intent("dynavin.intent.action.KeyEvent").putExtra("DPhone_call_name", "Clara").putExtra("keycode", 417));
+        idle();
+        service.destroy();
+        assertTrue("the broadcast was recorded", timeline().contains("DPhone_call_name=<redacted>, keycode=417"));
+        File zip = Exporter.build(app, false);
+        String settings = null;
+        StringBuilder drives = new StringBuilder();
+        try (ZipFile z = new ZipFile(zip)) {
+            for (ZipEntry e : Collections.list(z.entries())) {
+                String text = new String(z.getInputStream(z.getEntry(e.getName())).readAllBytes(), StandardCharsets.UTF_8);
+                for (String secret : new String[] {"Clara", number, "73,23,1,35,69,103"}) assertFalse(e.getName(), text.contains(secret));
+                if (e.getName().equals("settings.txt")) settings = text;
+                if (e.getName().startsWith(Drive.FOLDER)) drives.append(text);
+            }
+        }
+        assertTrue(settings, settings.contains("DPhone_call_name=<filled>\n"));
+        assertTrue(settings, settings.contains("DPhone_call_number=<filled>\n") && settings.contains("DPhone_call_status=2\n"));
+        assertTrue(drives.toString(), drives.toString().contains("\tDPhone_call_name\t<filled>") && drives.toString().contains("\tDPhone_call_status\t2"));
+        assertNoCrash();
+    }
+
+    @Test
+    public void aScanFromAnEarlierVersionIsNotPassedOn() throws Exception {
+        UnitSettings.values.clear();
+        UnitSettings.values.put("DPhone_call_name", "");
+        UnitSettings.values.put("volume_music", "5");
+        Robolectric.setupContentProvider(UnitSettings.class, "settings");
+        for (String caller : new String[] {"Alice", "<number> (Alice)", "<Alice>", "Bob\nAlice"}) {
+            Report.write(Scan.SETTINGS_FILE, "== system ==\nDPhone_call_name=" + caller + "\nvolume_music=4\n");
+            for (int save = 1; save <= 2; save++) {
+                try (ZipFile z = new ZipFile(Exporter.build(app, false))) {
+                    String settings = new String(z.getInputStream(z.getEntry(Scan.SETTINGS_FILE)).readAllBytes(), StandardCharsets.UTF_8);
+                    assertFalse(caller + ", save " + save, settings.contains("Alice"));
+                    assertTrue(settings, settings.contains("DPhone_call_name=<empty>\n") && settings.contains("volume_music=5\n"));
+                }
+            }
+        }
+        assertNoCrash();
+    }
+
+    @Test
+    public void aFileThatCannotBeCleanedStaysAndEndsTheSave() throws Exception {
+        String old = "5\tsetting/system\tDPhone_call_number\t[0,73,23]\n";
+        String name = Drive.FOLDER + "/drive-old.tsv";
+        Report.write(name, old);
+        File blocked = new File(app.getFilesDir(), "cleaned.tmp");
+        assertTrue(blocked.mkdir());
+        try {
+            Exporter.build(app, false);
+            throw new AssertionError("saved a file that wasn't cleaned");
+        } catch (IOException expected) {
+            assertEquals("the only copy is untouched", old, new String(Files.readAllBytes(new File(Report.dir(), name).toPath()), StandardCharsets.UTF_8));
+        }
+        assertEquals("no report", 0, Exporter.folder(app).listFiles((dir, n) -> n.endsWith(".zip")).length);
+        assertTrue(blocked.delete());
+        try (ZipFile z = new ZipFile(Exporter.build(app, false))) {
+            assertNull("no leftover in the report", z.getEntry("cleaned.tmp"));
+            assertEquals("5\tsetting/system\tDPhone_call_number\t<filled>\n",
+                    new String(z.getInputStream(z.getEntry(name)).readAllBytes(), StandardCharsets.UTF_8));
+        }
+        assertNoCrash();
+    }
+
+    @Test
+    public void aRecordingThatWasCutOffGoesOnByItself() throws Exception {
+        long now = System.currentTimeMillis();
+        Prefs.get(app).edit().clear().putBoolean(Prefs.RECORDING, true).putLong(Prefs.RECORDED_UNTIL, now - 350_000).apply();
+        shadowOf(app.getSystemService(android.app.ActivityManager.class)).addApplicationExitInfo(
+                org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder()
+                        .setReason(android.app.ApplicationExitInfo.REASON_USER_REQUESTED).setTimestamp(now - 330_000).build());
+        android.os.SystemClock.sleep(600_000); // The unit is on for longer than that.
+        ProbeNotificationListener listener = Robolectric.buildService(ProbeNotificationListener.class).create().get();
+        listener.onListenerConnected();
+        Intent start = shadowOf(app).getNextStartedService();
+        assertEquals("the recorder", RecorderService.class.getName(), start.getComponent().getClassName());
+        ServiceController<RecorderService> service = Robolectric.buildService(RecorderService.class, start).create().startCommand(0, 1);
+        idle();
+        listener.onListenerConnected();
+        assertNull("it runs already", shadowOf(app).getNextStartedService());
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        String shown = shown(controller.get().getWindow().getDecorView());
+        assertTrue("the owner sees the gap: " + shown, shown.contains("Not recorded: ") && shown.contains(" to "));
+        controller.pause().stop().destroy();
+        service.destroy();
+        String timeline = timeline();
+        assertTrue(timeline, timeline.matches("(?s).*the recording was cut off: 3[3-9]\\d s are missing.*") && timeline.contains("recording started: notification access came back"));
+        assertTrue(timeline, timeline.contains("Android ended Car Probe: reason " + android.app.ApplicationExitInfo.REASON_USER_REQUESTED));
+        assertNoCrash();
+    }
+
+    @Test
+    public void aStoppedRecordingStaysStopped() throws Exception {
+        Prefs.get(app).edit().clear().putBoolean(Prefs.RECORDING, true).apply();
+        ServiceController<RecorderService> service = Robolectric.buildService(RecorderService.class,
+                new Intent().putExtra("why", RecorderService.WHY_USER)).create().startCommand(0, 1);
+        idle();
+        ActivityController<MainActivity> controller = lastStep();
+        find(controller.get().getWindow().getDecorView(), "Stop recording").performClick();
+        idleFor(Duration.ofSeconds(40));
+        service.destroy();
+        while (shadowOf(app).getNextStartedService() != null) { }
+        controller.pause().stop().restart().resume();
+        idle();
+        Robolectric.buildService(ProbeNotificationListener.class).create().get().onListenerConnected();
+        new BootReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
+        assertNull("nothing starts it again", shadowOf(app).getNextStartedService());
+        assertFalse("and nothing is missing", Prefs.get(app).contains(Prefs.RECORDED_UNTIL));
+        controller.pause().stop().destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void openingCarProbeResumesACutOffRecordingFromAnyStep() {
+        Prefs.get(app).edit().clear().putInt(Prefs.STEP, 0).putBoolean(Prefs.RECORDING, true).apply();
+        Robolectric.buildActivity(MainActivity.class).setup();
+        assertEquals(RecorderService.class.getName(), shadowOf(app).getNextStartedService().getComponent().getClassName());
+    }
+
+    @Test
+    public void aRefusedRestartIsNotedAndShown() throws Exception {
+        Prefs.get(app).edit().clear().putBoolean(Prefs.RECORDING, true).apply();
+        RecorderService.resume(new android.content.ContextWrapper(app) {
+            @Override public ComponentName startForegroundService(Intent service) {
+                throw new android.app.ForegroundServiceStartNotAllowedException("in the background");
+            }
+        }, RecorderService.WHY_LISTENER);
+        NotificationManager notifications = app.getSystemService(NotificationManager.class);
+        assertEquals("the owner is told", 1, shadowOf(notifications).size());
+        assertTrue(timeline(), timeline().contains("Android did not let the recording go on (notification access came back)"));
+
+        ServiceController<RecorderService> refused = Robolectric.buildService(RecorderService.class);
+        shadowOf(refused.get()).setThrowInStartForeground(new android.app.ForegroundServiceStartNotAllowedException("in the background"));
+        refused.create().startCommand(0, 1).destroy();
+        assertNull("not running", RecorderService.instance);
+        assertTrue(timeline(), timeline().contains("Android did not let the recording go on (restart)"));
+
+        ServiceController<RecorderService> service = Robolectric.buildService(RecorderService.class,
+                new Intent().putExtra("why", RecorderService.WHY_USER)).create().startCommand(0, 1);
+        idle();
+        for (android.service.notification.StatusBarNotification n : notifications.getActiveNotifications()) {
+            assertFalse("no longer true", "Car Probe stopped recording".contentEquals(n.getNotification().extras.getCharSequence("android.title")));
+        }
+        service.destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void answersSayWhenAndWithWhichVersion() throws Exception {
+        Report.append(Answers.FILE, "radio_band = FM");
+        Prefs.get(app).edit().clear().putString("answer_radio_band", "FM").putInt(Prefs.STEP, 3).putString(Prefs.STEP_NAME, "Watch the radio").apply();
+        PackageInfo own = shadowOf(app.getPackageManager()).getInternalMutablePackageInfo(app.getPackageName());
+        own.versionName = "2.9";
+        own.setLongVersionCode(14);
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        View root = controller.get().getWindow().getDecorView();
+        assertTrue(shown(root), shown(root).contains("Answered with Car Probe 2.8 or earlier."));
+        find(root, "Both").performClick();
+        assertFalse("answered with this version", shown(root).contains("Answered"));
+        own.versionName = "3.0";
+        own.setLongVersionCode(20);
+        controller.pause().resume();
+        assertTrue(shown(root), shown(root).contains(" with Car Probe 2.9 (14)."));
+        controller.pause().stop().destroy();
+        Exporter.build(app, false);
+        String answers = new String(Files.readAllBytes(new File(Report.dir(), Answers.FILE).toPath()), StandardCharsets.UTF_8);
+        String[] lines = answers.split("\n");
+        assertEquals("Car Probe 2.8 or earlier, date unknown: radio_band = FM", lines[0]);
+        assertTrue(answers, lines[1].matches("\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d Car Probe 2\\.9 \\(14\\): radio_band = Both"));
+        Exporter.build(app, false);
+        assertEquals("marked once", answers, new String(Files.readAllBytes(new File(Report.dir(), Answers.FILE).toPath()), StandardCharsets.UTF_8));
         assertNoCrash();
     }
 
@@ -1392,14 +1620,15 @@ public class SmokeTest {
         assertEquals(LAUNCHER, installer.getMySessions().get(0).getAppPackageName());
 
         while (shadowOf(app).getNextStartedActivity() != null) { }
-        controller.newIntent(installerAnswer(PackageInstaller.STATUS_PENDING_USER_ACTION).putExtra(Intent.EXTRA_INTENT, new Intent("confirm")));
+        app.sendBroadcast(installerAnswer(PackageInstaller.STATUS_PENDING_USER_ACTION).putExtra(Intent.EXTRA_INTENT, new Intent("confirm")));
+        idle();
         assertEquals("confirm", shadowOf(app).getNextStartedActivity().getAction());
-        controller.newIntent(installerAnswer(PackageInstaller.STATUS_FAILURE_ABORTED).putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "INSTALL_FAILED_ABORTED"));
+        app.sendBroadcast(installerAnswer(PackageInstaller.STATUS_FAILURE_ABORTED).putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "INSTALL_FAILED_ABORTED"));
         idleFor(Duration.ofSeconds(2));
         assertTrue("declined: " + shown(root), shown(root).contains("Not installed: cancelled."));
         assertEquals("the answer is not Car Probe's", "", Updater.PROBE.status);
         find(root, "I'm parked: install launcher 0.2");
-        controller.newIntent(installerAnswer(PackageInstaller.STATUS_FAILURE_STORAGE).putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "Not enough space"));
+        app.sendBroadcast(installerAnswer(PackageInstaller.STATUS_FAILURE_STORAGE).putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "Not enough space"));
         idleFor(Duration.ofSeconds(2));
         assertTrue("failed: " + shown(root), shown(root).contains("Not installed: Not enough space"));
 
@@ -1500,8 +1729,58 @@ public class SmokeTest {
 
     /** The answer to the launcher's installation, as Android sends it to Car Probe. */
     private Intent installerAnswer(int status) {
-        return new Intent(app, MainActivity.class).setAction("net.lipkau.binnacle.probe.LAUNCHER_INSTALL_STATUS")
+        return new Intent(app, InstallReceiver.class).setAction("net.lipkau.binnacle.probe.LAUNCHER_INSTALL_STATUS")
                 .putExtra(PackageInstaller.EXTRA_STATUS, status);
+    }
+
+    @Test
+    public void onlyAndroidCanAnswerForTheInstaller() throws Exception {
+        assertFalse("not open to other apps", app.getPackageManager().getReceiverInfo(new ComponentName(app, InstallReceiver.class), 0).exported);
+        ActivityController<MainActivity> controller = launcherOffered(LAUNCHER, OUR_KEY);
+        View root = controller.get().getWindow().getDecorView();
+        for (String action : new String[] {"LAUNCHER_INSTALL_STATUS", "INSTALL_STATUS"}) {
+            Intent forged = installerAnswer(PackageInstaller.STATUS_PENDING_USER_ACTION).setAction("net.lipkau.binnacle.probe." + action)
+                    .setClass(app, MainActivity.class).putExtra(Intent.EXTRA_INTENT, new Intent("forged"));
+            controller.newIntent(forged);
+            idle();
+            assertNull("opens nothing for another app", shadowOf(app).getNextStartedActivity());
+            ActivityController<MainActivity> started = Robolectric.buildActivity(MainActivity.class, forged).setup();
+            idle();
+            assertNull("nor when it starts Car Probe", shadowOf(app).getNextStartedActivity());
+            started.pause().stop().destroy();
+        }
+        controller.pause().stop().restart().resume();
+
+        // The way Android sends its answer: through what Car Probe gave the installer.
+        PackageInstaller installer = app.getPackageManager().getPackageInstaller();
+        tapAndWait(root, "Look for the launcher");
+        tapAndWait(root, "Download launcher 0.2");
+        tapParked(root, "I'm parked: install launcher 0.2");
+        waitForBackgroundWork();
+        int session = installer.getMySessions().get(0).getSessionId();
+        controller.pause().stop();
+        app.sendBroadcast(installerAnswer(PackageInstaller.STATUS_PENDING_USER_ACTION).putExtra(PackageInstaller.EXTRA_SESSION_ID, session)
+                .putExtra(Intent.EXTRA_INTENT, new Intent("confirm")));
+        idle();
+        assertNull("no question over another app", shadowOf(app).getNextStartedActivity());
+        assertEquals("given up", 0, installer.getMySessions().size());
+        controller.restart().resume();
+        idleFor(Duration.ofSeconds(2));
+        tapParked(root, "I'm parked: install launcher 0.2");
+        waitForBackgroundWork();
+        assertEquals("installs again", 1, installer.getMySessions().size());
+        shadowOf(app).getBroadcastIntents().clear();
+        // Robolectric leaves the status out here, so this shows only where the answer goes.
+        shadowOf(installer).setSessionSucceeds(installer.getMySessions().get(0).getSessionId());
+        idle();
+        List<Intent> answers = shadowOf(app).getBroadcastIntents();
+        assertEquals(1, answers.size());
+        assertEquals(InstallReceiver.class.getName(), answers.get(0).getComponent().getClassName());
+        app.sendBroadcast(installerAnswer(PackageInstaller.STATUS_SUCCESS));
+        idle();
+        assertEquals("Installed.", Updater.LAUNCHER.status);
+        controller.pause().stop().destroy();
+        assertNoCrash();
     }
 
     private void tapAndWait(View root, String button) throws Exception {

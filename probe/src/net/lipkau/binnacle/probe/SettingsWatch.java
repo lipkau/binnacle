@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.SystemClock;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,19 +25,14 @@ final class SettingsWatch {
     static final String DAB_STATION = "DSetting_Menu_dab_title";
 
     private static final String[] TABLES = {"system", "global", "secure"};
-    private static final Pattern VENDOR = Pattern.compile("(?i)^(dsetting|dnv|dynavin|dynaway|zlink|com\\.(dnv|dynavin|zjinnova)\\.)");
-    /** What the unit stores about phones and calls can name a contact. */
-    private static final Pattern PHONE = Pattern.compile("(?i)phone|call");
-    private static final Pattern PLAIN = Pattern.compile("true|false|-?\\d{1,6}");
+    private static final Pattern VENDOR = Pattern.compile("(?i)^(dsetting|dphone|dnv|dynavin|dynaway|zlink|com\\.(dnv|dynavin|zjinnova)\\.)");
     private static final int MAX_VALUE = 300;
-    /** A setting that changes all the time must not fill the timeline. */
-    private static final int MAX_CHANGES = 500;
     private static final long POLL_MS = 10_000;
     private static final long SETTLE_MS = 200;
 
     private final Context context;
     private final Map<String, String> values = new ConcurrentHashMap<>();
-    private final Map<String, Integer> changes = new HashMap<>();
+    private final Map<String, Pace> paces = new HashMap<>();
     private final Set<String> notified = new HashSet<>();
     private final HandlerThread worker = new HandlerThread("settings");
     private Handler background;
@@ -84,7 +80,8 @@ final class SettingsWatch {
         return Uri.parse("content://settings/" + table);
     }
 
-    private void check() {
+    /** Runs on the worker thread. */
+    void check() {
         // The drive recording reads the settings itself, and keeps only their numbers.
         if (Report.driving()) return;
         for (String table : TABLES) {
@@ -94,23 +91,25 @@ final class SettingsWatch {
                 Report.error("settings watch: " + table, t);
             }
         }
-        notified.clear();
+        // A value that has to wait keeps its note until it is written.
+        notified.removeIf(key -> !paces.containsKey(key) || !paces.get(key).waiting());
         started = true;
     }
 
     private void read(String key, String value) {
         if (key == null || !VENDOR.matcher(key).find()) return;
         String now = String.valueOf(value);
-        if (now.equals(values.put(key, now)) || !started) return;
-        int count = changes.merge(key, 1, Integer::sum);
-        if (count > MAX_CHANGES) return;
-        Report.event(CATEGORY, key + "=" + shown(key, now) + (notified.contains(key) ? " (notified)" : " (found by polling)")
-                + (count == MAX_CHANGES ? " (later changes are left out)" : ""));
-    }
-
-    private static String shown(String key, String value) {
-        if (PHONE.matcher(key).find() && !PLAIN.matcher(value).matches()) return "<text>";
-        String text = Redact.value(key, value);
-        return text.length() > MAX_VALUE ? text.substring(0, MAX_VALUE) + "..." : text;
+        boolean changed = !now.equals(values.put(key, now));
+        Pace pace = paces.get(key);
+        if (!started || !changed && (pace == null || !pace.waiting())) return;
+        String shown = String.valueOf(Redact.setting(key, value));
+        // Such as the bearing, which changes all the time: an entry without the value says nothing.
+        if (shown.equals(Redact.HIDDEN)) return;
+        if (pace == null) paces.put(key, pace = new Pace());
+        int leftOut = pace.next(SystemClock.elapsedRealtime(), changed);
+        if (leftOut < 0) return;
+        if (shown.length() > MAX_VALUE) shown = shown.substring(0, MAX_VALUE) + "...";
+        Report.event(CATEGORY, key + "=" + shown + (notified.contains(key) ? " (notified)" : " (found by polling)")
+                + (leftOut == 0 ? "" : ", " + leftOut + " changes before it left out"));
     }
 }

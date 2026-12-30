@@ -46,3 +46,4 @@ Car Probe: diagnostic app for the Dynavin
 7. Updates: in step 1, tap "Check for updates", then "Download". Car Probe checks the
    new version. To install it, park, tap "I'm parked: install" and confirm.
    Do not install updates the Dynavin itself offers.
+8. The launcher needs no USB stick: in step 1, tap "Look for the launcher".

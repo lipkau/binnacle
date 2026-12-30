@@ -11,6 +11,7 @@ import java.util.TreeSet;
 /** JVM checks for the logic that does not need a device. Usage: LogicTest path/to/classes.dex */
 public final class LogicTest {
     private static final String PROBE = "net.lipkau.binnacle.probe";
+    private static final String LAUNCHER = "net.lipkau.binnacle.launcher";
     private static int failures;
 
     public static void main(String[] args) throws Exception {
@@ -101,6 +102,14 @@ public final class LogicTest {
         check("old package not offered", !Checks.isUpdate(update("abc", 100, "app.carprobe.dynavin", 9, "cert"), PROBE, 3));
         check("no release not offered", !Checks.isUpdate(null, PROBE, 3));
         check("unknown own key refused", Checks.updateProblem(offered, update("abc", 100, PROBE, 4, "cert"), PROBE, 3, null) != null);
+
+        Checks.Update launcher = update("abc", 100, LAUNCHER, 1, "cert");
+        check("first install of another app accepted", Checks.isUpdate(launcher, LAUNCHER, 0)
+                && Checks.updateProblem(launcher, update("abc", 100, LAUNCHER, 1, "cert"), LAUNCHER, 0, "cert") == null);
+        check("own build is not the other app", !Checks.isUpdate(update("abc", 100, PROBE, 9, "cert"), LAUNCHER, 0)
+                && Checks.updateProblem(launcher, update("abc", 100, PROBE, 1, "cert"), LAUNCHER, 0, "cert") != null);
+        check("first install with another key refused", Checks.updateProblem(launcher, update("abc", 100, LAUNCHER, 1, "other"), LAUNCHER, 0, "cert") != null);
+        check("first install without a version refused", !Checks.isUpdate(update("abc", 100, LAUNCHER, 0, "cert"), LAUNCHER, 0));
         check("sha256", Checks.sha256("abc".getBytes()).equals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
 
         Set<String> garbage = new TreeSet<>();

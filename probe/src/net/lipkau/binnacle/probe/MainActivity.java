@@ -35,6 +35,7 @@ import net.lipkau.binnacle.shared.Installer;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -92,15 +93,14 @@ public final class MainActivity extends Activity {
     private TextView liveDrive;
     private TextView liveUpload;
     private TextView liveUpdate;
+    private TextView liveLauncher;
     private TextView liveConnection;
     private TextView liveCode;
     /** What step 1 and step 13 were drawn for: their buttons depend on it. */
     private Connection.Waiting shownWaiting;
     private boolean shownReady;
     private boolean shownKey;
-    /** The update that step 1 has an install button for. */
-    private Checks.Update shownOffer;
-    private Checks.Update shownDownload;
+    private List<Object> shownOffers;
     private TextView liveMic;
     private TextView liveStation;
     private final Map<String, TextView> liveButtons = new LinkedHashMap<>();
@@ -124,7 +124,7 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(buildShell());
         // The installer's answer starts the activity if it was closed meanwhile.
-        if (Updater.ACTION_STATUS.equals(getIntent().getAction())) onNewIntent(getIntent());
+        if (Updater.answered(getIntent()) != null) onNewIntent(getIntent());
     }
 
     /** After an update, Android may have turned notification access off. Step 1 shows it; go there if it is off. */
@@ -133,15 +133,16 @@ public final class MainActivity extends Activity {
         long seen = prefs.getLong(Prefs.SEEN_VERSION, current);
         prefs.edit().putLong(Prefs.SEEN_VERSION, current).apply();
         if (seen == current) return;
-        Report.event("UPDATE", "now running version " + version() + " (" + current + "), was " + seen);
+        Report.event("UPDATE", "now running version " + version(getPackageName()) + " (" + current + "), was " + seen);
         if (!Perms.notificationAccess(this)) step = 0;
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (!Updater.ACTION_STATUS.equals(intent.getAction())) return;
-        Intent confirm = Updater.onStatus(intent);
+        Updater updater = Updater.answered(intent);
+        if (updater == null) return;
+        Intent confirm = updater.onStatus(intent);
         if (confirm != null) open(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
@@ -262,6 +263,7 @@ public final class MainActivity extends Activity {
         liveDrive = null;
         liveUpload = null;
         liveUpdate = null;
+        liveLauncher = null;
         liveConnection = null;
         liveCode = null;
         shownWaiting = Connection.waiting;
@@ -308,7 +310,8 @@ public final class MainActivity extends Activity {
         // Checking and connecting run in the background, so their buttons change once the answer is there.
         boolean connectionChanged = Connection.waiting != shownWaiting || Connection.ready(this) != shownReady
                 || prefs.contains(Prefs.DEVICE_KEY) != shownKey;
-        if (liveUpdate != null && (Updater.offered != shownOffer || Updater.downloaded != shownDownload)
+        if (liveLauncher != null) Updater.LAUNCHER.forgetInstalled(this);
+        if (liveUpdate != null && !offers().equals(shownOffers)
                 || (liveConnection != null || liveUpload != null) && connectionChanged) {
             render();
             return;
@@ -328,7 +331,8 @@ public final class MainActivity extends Activity {
         next.setEnabled(!(step == STEP_SCAN && scanning));
         next.setAlpha(next.isEnabled() ? 1f : 0.4f);
         if (liveUpload != null) liveUpload.setText(uploadText());
-        if (liveUpdate != null) liveUpdate.setText(Updater.status.isEmpty() ? "Not checked yet" : Updater.status);
+        if (liveUpdate != null) liveUpdate.setText(Updater.PROBE.status.isEmpty() ? "Not checked yet" : Updater.PROBE.status);
+        if (liveLauncher != null) liveLauncher.setText(launcherText());
         if (liveConnection != null) liveConnection.setText(Connection.text(this));
         if (liveCode != null) liveCode.setText(timeLeft(shownWaiting.secondsLeft()));
         if (liveMic != null) liveMic.setText(Audio.testStatus.isEmpty() ? "Not tested yet" : Audio.testStatus);
@@ -339,6 +343,18 @@ public final class MainActivity extends Activity {
         if (liveSession != null) liveSession.setText(sessionText());
         if (liveDrive != null) liveDrive.setText(driveText());
         if (liveHome != null) liveHome.setText(homeText());
+    }
+
+    /** What the buttons for installing in step 1 depend on. */
+    private List<Object> offers() {
+        return Arrays.asList(Updater.PROBE.offered, Updater.PROBE.downloaded, Updater.LAUNCHER.offered, Updater.LAUNCHER.downloaded,
+                Installer.installedVersion(this, Updater.LAUNCHER.pkg));
+    }
+
+    private String launcherText() {
+        String installed = version(Updater.LAUNCHER.pkg);
+        String now = installed == null ? "Not installed." : "Version " + installed + " is installed.";
+        return Updater.LAUNCHER.status.isEmpty() ? now : now + "\n" + Updater.LAUNCHER.status;
     }
 
     private String stationText() {
@@ -361,14 +377,14 @@ public final class MainActivity extends Activity {
     // Steps
 
     private void stepReady() {
-        note("Car Probe version " + version());
+        note("Car Probe version " + version(getPackageName()));
         body("Park the car and leave the ignition on. This takes about 40 minutes plus an optional drive, and you can skip any step.");
         body("Car Probe only observes. It sends radio commands and opens apps only when you tap a test button. "
                 + "It records app names, connection events, station names and your phones' Bluetooth names. Bluetooth "
                 + "addresses are shortened, and message and notification texts are not recorded. The optional drive test "
                 + "records where, when and how fast you drove. Car Probe uses the internet only for the "
-                + "probe server: to upload the reports you saved, which you can turn off in step 13, and when you tap Check for "
-                + "updates or connect to the server. It works the same without it.");
+                + "probe server: to upload the reports you saved, which you can turn off in step 13, and when you connect, "
+                + "check for updates or get the launcher. It works the same without it.");
         if (prefs.getLong(Prefs.SEEN_VERSION, 0) > 0 && !Perms.notificationAccess(this)) {
             note("After an update, check that notification access below is still allowed.");
         }
@@ -404,28 +420,43 @@ public final class MainActivity extends Activity {
         heading("Updates");
         body("Android asks you to confirm before anything is installed.");
         liveUpdate = status();
-        add(needsConnection(button("Check for updates", false, v -> whenReady(() -> Updater.check(this)))), dp(64));
-        Checks.Update offered = Updater.offered;
-        shownOffer = offered;
-        shownDownload = Updater.downloaded;
-        if (offered != null) {
-            if (!getPackageManager().canRequestPackageInstalls()) {
-                note("First allow Car Probe to install updates, then come back here.");
-                add(button("Allow installing updates", false, v -> open(appSettings(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))), dp(64));
-            }
-            if (shownDownload == null) {
-                add(needsConnection(button("Download version " + offered.versionName, true, v -> whenReady(() -> Updater.download(this)))), dp(68));
-            } else {
-                add(button("I'm parked: install version " + offered.versionName, true, v -> whenParked(() -> Updater.install(this))), dp(68));
-            }
+        add(needsConnection(button("Check for updates", false, v -> whenReady(() -> Updater.PROBE.check(this)))), dp(64));
+        shownOffers = offers();
+        offer(Updater.PROBE, "version");
+
+        heading("Binnacle, the launcher");
+        body("The dashboard for this unit. Installing it changes nothing else: it opens like any other app, and becomes the "
+                + "home screen only if you turn that on in its Setup.");
+        liveLauncher = status();
+        Intent launcher = getPackageManager().getLaunchIntentForPackage(Updater.LAUNCHER.pkg);
+        if (launcher != null) add(button("Open the launcher", false, v -> open(launcher)), dp(64));
+        add(needsConnection(button(launcher == null ? "Look for the launcher" : "Look for a newer launcher", false,
+                v -> whenReady(() -> Updater.LAUNCHER.check(this)))), dp(64));
+        offer(Updater.LAUNCHER, "launcher");
+    }
+
+    /** The buttons that download and install what the server offers, if it does. */
+    private void offer(Updater updater, String what) {
+        Checks.Update offered = updater.offered;
+        if (offered == null) return;
+        String build = what + " " + offered.versionName;
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            note("First allow Car Probe to install apps, then come back here.");
+            add(button("Allow installing apps", false, v -> open(appSettings(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))), dp(64));
+        }
+        if (updater.downloaded == null) {
+            add(needsConnection(button("Download " + build, true, v -> whenReady(() -> updater.download(this)))), dp(68));
+        } else {
+            add(button("I'm parked: install " + build, true, v -> whenParked(() -> updater.install(this))), dp(68));
         }
     }
 
-    private String version() {
+    /** The version name of an installed app, or null if it isn't installed. */
+    private String version(String pkg) {
         try {
-            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return getPackageManager().getPackageInfo(pkg, 0).versionName;
         } catch (PackageManager.NameNotFoundException e) {
-            return "unknown";
+            return null;
         }
     }
 
@@ -908,7 +939,7 @@ public final class MainActivity extends Activity {
 
     /** One request to the server at a time: a new connection ends the credential that an upload may be using. */
     private void whenFree(Runnable action) {
-        if (Connection.busy() || Uploader.running() || Updater.busy()) {
+        if (Connection.busy() || Uploader.running() || Updater.PROBE.busy() || Updater.LAUNCHER.busy()) {
             Toast.makeText(this, "Wait until the upload, update or connection attempt finishes", Toast.LENGTH_LONG).show();
             return;
         }

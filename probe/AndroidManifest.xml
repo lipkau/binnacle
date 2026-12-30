@@ -3,13 +3,13 @@
      updates. 2.0 moved from app.carprobe.dynavin; see CONTRIBUTING.md. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="net.lipkau.binnacle.probe"
-    android:versionCode="12"
-    android:versionName="2.7">
+    android:versionCode="13"
+    android:versionName="2.8">
 
     <!-- Only for the probe server. Small reports upload by themselves; connecting this car, uploading large reports and
          fetching updates start with a tap. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Installs a checked update from the probe server. Android asks the user to confirm each one. -->
+    <!-- Installs a checked update or the launcher from the probe server. Android asks the user to confirm each one. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

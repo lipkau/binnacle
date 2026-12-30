@@ -18,9 +18,8 @@ Point `JAVA_HOME` and `ANDROID_HOME` at them, or set `CAR_TOOLS` to a folder hol
 - `probe/build.sh` compiles and signs `probe/dist/car-probe.apk`.
 - `launcher/compile.sh`, `launcher/test/run-tests.sh` and `launcher/build.sh` do the same for the launcher, through Car Probe's scripts and with its key.
   The signed APK is `launcher/dist/binnacle.apk`; `launcher/README.md` says how to install it.
-  With `SCREENSHOTS=<folder>`, the launcher's tests also save its screens there as PNG files.
-  Car Probe's tests save the screen with the QR code as `connect.png` in the same way.
-  After changing a screen of the launcher, run them with `SCREENSHOTS=$PWD/launcher/screenshots` and commit the pictures that `launcher/README.md` shows.
+- With `SCREENSHOTS=<folder>`, the tests of either app also save its screens there as PNG files, with example data.
+  After changing a screen, run that app's tests with `SCREENSHOTS=$PWD/launcher/screenshots` or `SCREENSHOTS=$PWD/probe/screenshots`, and commit the pictures that changed for that reason.
 - `probe/release.sh "<notes>"` and `launcher/release.sh "<notes>"` build the committed source and offer it to the unit (see
   [Offering a build to the unit](#offering-a-build-to-the-unit)).
 
@@ -32,7 +31,7 @@ certificate's SHA-256 starts with `7fbcacec`, and `build.sh` refuses any key wit
 key: with a new one, every later update would fail on the unit until Car Probe is uninstalled, which loses its
 settings and permissions.
 
-The key is never in git, and never on GitHub or the server either ([ADR 0002](docs/adr/0002-publishing-the-apps.md)).
+The key is never in git, and never on GitHub or the server either ([ADR 3](docs/adr/0003-publishing-the-apps.md)).
 The master copy is in 1Password.
 `build.sh` reads `probe/signing/probe.keystore`, or the file that `CAR_PROBE_KEYSTORE` names.
 Its password is in 1Password too: `build.sh` takes it from `CAR_PROBE_KEYSTORE_PASS`, or from a file named like the keystore plus `.pass` (`probe/signing/probe.keystore.pass`).
@@ -65,7 +64,7 @@ The probe server mounts `~/car-probe-releases` on the coding host read-only and 
 `scripts/auto-release.sh` runs on the coding host every ten minutes.
 When CI passed for the newest commit on `main`, it runs `release.sh` for each app whose shipped source changed; `scripts/shipped.sh` says which files those are.
 The titles of the merged pull requests become the notes on the unit's screen.
-[ADR 0002](docs/adr/0002-publishing-the-apps.md) explains why it runs there.
+[ADR 3](docs/adr/0003-publishing-the-apps.md) explains why it runs there.
 
 - **It has its own checkout**, `~/.local/share/binnacle-releases/checkout`, and resets it on every run.
   Never work in it.

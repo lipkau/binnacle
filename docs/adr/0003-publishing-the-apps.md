@@ -1,4 +1,4 @@
-# 2. The coding host signs and publishes the apps
+# 3. The coding host signs and publishes the apps
 
 Status: accepted, 2026-12-29
 

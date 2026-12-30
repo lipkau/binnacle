@@ -3,6 +3,7 @@
 The dashboard: one screen with the time, the speed, what is playing, the connected phones and the way into the other apps.
 
 The pictures show example data on a simulated unit.
+The app icons in them are placeholders; on the unit, apps show their own.
 
 ## Dashboard
 

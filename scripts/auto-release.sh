@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offers the unit the apps on main: builds each app whose shipped source changed, once CI passed, with its release.sh.
-# The coding host runs this every few minutes; CONTRIBUTING.md says how, and docs/adr/0002 why there.
+# The coding host runs this every few minutes; CONTRIBUTING.md says how, and docs/adr/0003 why there.
 #   CAR_PROBE_KEYSTORE=<key> CAR_TOOLS=<tools> scripts/auto-release.sh
 # It builds in a checkout of its own, `checkout` in CAR_RELEASE_HOME (default ~/.local/share/binnacle-releases), and
 # throws away everything in there that isn't on main. Beside it are last-run.log and what it has handled per app.

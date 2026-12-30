@@ -26,7 +26,7 @@ Never run `probe/build.sh` or `launcher/build.sh` without the original key in pl
   It offers the build within a minute: the server reads `~/car-probe-releases` on this host directly.
   Never edit that folder, or `~/.local/share/binnacle-releases`, by hand.
 - The signing key stays on the coding host: never in GitHub, not even as a secret, and never on the server.
-  [ADR 0002](docs/adr/0002-publishing-the-apps.md) says why.
+  [ADR 3](docs/adr/0003-publishing-the-apps.md) says why.
 - Installing the launcher must change nothing on the unit: it becomes a home app only when the owner turns that on.
   With another home app than Dynavin's, the display behind the steering wheel lost the station and the directions.
 - The launcher leaves out a value the unit doesn't send. Never show a guess or a placeholder number.

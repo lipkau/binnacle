@@ -528,6 +528,14 @@ public class SmokeTest {
         idleFor(Duration.ofSeconds(11));
         String result = Buttons.status("extra_short");
         assertTrue(result, result.startsWith("Arrived: KeyEvent") && result.contains("keycode=400"));
+        Prefs.get(app).edit().putInt(Prefs.STEP, 5).putString(Prefs.STEP_NAME, "Test the buttons").apply();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        View root = controller.get().getWindow().getDecorView();
+        assertTrue("on the screen: " + shown(root), shown(root).contains(result));
+        scrollTo(root, "Extra button: short press");
+        screenshot(controller.get(), "buttons");
+        controller.pause().stop().destroy();
         app.sendBroadcast(new Intent("android.bluetooth.headsetclient.profile.action.AG_CALL_CHANGED"));
         idle();
         service.destroy();
@@ -887,6 +895,7 @@ public class SmokeTest {
         FakeServer.start("old-key");
         ActivityController<MainActivity> controller = stepOne("old-key");
         View root = controller.get().getWindow().getDecorView();
+        screenshot(controller.get(), "ready");
         startPairing(root);
         assertTrue("code for a phone that can't scan: " + shown(root), shown(root).contains(FakeServer.CODE));
         assertTrue("page to type it on: " + shown(root), shown(root).contains("https://auth.example/device,"));
@@ -908,6 +917,8 @@ public class SmokeTest {
         assertFalse("code gone: " + shown(root), shown(root).contains(FakeServer.CODE));
         assertEquals("the old one ends", Collections.singletonList("old-key"), FakeServer.disconnected);
         assertTrue(find(root, "Check for updates").isEnabled());
+        scrollTo(root, "Connect to the server");
+        screenshot(controller.get(), "connected");
         String timeline = read("timeline.log");
         assertFalse("no secret in the report", timeline.contains(credential) || timeline.contains(FakeServer.CODE));
         controller.pause().stop().destroy();
@@ -920,6 +931,7 @@ public class SmokeTest {
         ActivityController<MainActivity> controller = stepOne(null);
         View root = controller.get().getWindow().getDecorView();
         startPairing(root);
+        screenshot(controller.get(), "connect");
         controller.pause().stop();
         Thread.sleep(300);
         int asked = FakeServer.requests.size();
@@ -1133,18 +1145,28 @@ public class SmokeTest {
         idle();
     }
 
-    /** The screen as a picture, which SCREENSHOTS=<folder> also saves. */
-    private static Bitmap draw(MainActivity a) throws Exception {
+    private static Bitmap draw(MainActivity a) {
         View screen = a.getWindow().getDecorView();
         Bitmap image = Bitmap.createBitmap(screen.getWidth(), screen.getHeight(), Bitmap.Config.ARGB_8888);
         screen.draw(new Canvas(image));
-        String folder = System.getenv("SCREENSHOTS");
-        if (folder != null) {
-            try (OutputStream out = new FileOutputStream(new File(folder, "connect.png"))) {
-                image.compress(Bitmap.CompressFormat.PNG, 100, out);
-            }
-        }
         return image;
+    }
+
+    private static void screenshot(MainActivity a, String name) throws Exception {
+        String folder = System.getenv("SCREENSHOTS");
+        if (folder == null) return;
+        try (OutputStream out = new FileOutputStream(new File(folder, name + ".png"))) {
+            draw(a).compress(Bitmap.CompressFormat.PNG, 100, out);
+        }
+    }
+
+    /** Scrolls the step so that this text is at the top. */
+    private static void scrollTo(View root, String text) {
+        ArrayList<View> found = new ArrayList<>();
+        root.findViewsWithText(found, text, View.FIND_VIEWS_WITH_TEXT);
+        View view = found.get(0);
+        ((View) view.getParent().getParent()).scrollTo(0, view.getTop());
+        idle();
     }
 
     @Test
@@ -1446,13 +1468,16 @@ public class SmokeTest {
 
     @Test
     public void automaticUploadsCanBeTurnedOff() throws Exception {
-        queued("report.zip", "small");
+        queued("report.zip", new String(new char[900 * 1024]));
         online(true);
         ActivityController<MainActivity> controller = lastStep();
         View root = controller.get().getWindow().getDecorView();
         FakeServer.answer = new CountDownLatch(1);
         startJob();
         for (int i = 0; i < 100 && FakeServer.requests.isEmpty(); i++) Thread.sleep(20);
+        screenshot(controller.get(), "save");
+        scrollTo(root, "Send to the server");
+        screenshot(controller.get(), "upload");
         checkBox(root, "Upload reports up to 25 MB by itself").performClick();
         FakeServer.answer.countDown();
         waitForBackgroundWork();
@@ -1595,7 +1620,7 @@ public class SmokeTest {
     }
 
     private static final String LAUNCHER = "net.lipkau.binnacle.launcher";
-    private static final byte[] LAUNCHER_APK = "the launcher".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] LAUNCHER_APK = new byte[58 * 1024];
     private static final String OUR_KEY = "aa";
 
     @Test
@@ -1604,6 +1629,8 @@ public class SmokeTest {
         View root = controller.get().getWindow().getDecorView();
         assertTrue("not there yet: " + shown(root), shown(root).contains("Not installed."));
         tapAndWait(root, "Look for the launcher");
+        scrollTo(root, "The dashboard for this unit.");
+        screenshot(controller.get(), "launcher");
         tapAndWait(root, "Download launcher 0.2");
         assertEquals(Arrays.asList("GET /v1/launcher/update", "GET /v1/launcher/apk/2"), FakeServer.requests);
         assertNull("no question for a download", ShadowDialog.getLatestDialog());

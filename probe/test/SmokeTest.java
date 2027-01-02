@@ -567,8 +567,31 @@ public class SmokeTest {
         String timeline = timeline();
         assertTrue(timeline, timeline.contains("extra_long: nothing arrived"));
         assertTrue(timeline, timeline.contains("extra_short: arrived KeyEvent"));
-        assertTrue(timeline, timeline.contains("direction=unknown, last button KeyEvent"));
-        assertTrue(timeline, timeline.contains("direction=unknown, no button seen in the 10 s before"));
+        assertTrue(timeline, timeline.contains("bluetooth call changed, last button KeyEvent"));
+        assertTrue(timeline, timeline.contains("bluetooth call changed, no button seen in the 10 s before"));
+        assertNoCrash();
+    }
+
+    /** The call the unit sends along is of a class that only its Bluetooth app has. Reading it ended Car Probe 2.9. */
+    @Test
+    public void aCallOfAnUnknownClassIsNoted() throws Exception {
+        ServiceController<RecorderService> service = Robolectric.buildService(RecorderService.class,
+                new Intent().putExtra("why", RecorderService.WHY_USER)).create().startCommand(0, 1);
+        idle();
+        app.sendBroadcast(new Intent("dynavin.intent.action.KeyEvent").putExtra("keycode", 400));
+        idle();
+        Intent call = new Intent("android.bluetooth.headsetclient.profile.action.AG_CALL_CHANGED")
+                .putExtra("android.bluetooth.headsetclient.extra.CALL", new android.graphics.Point(1, 2));
+        android.os.Parcel parcel = android.os.Parcel.obtain();
+        call.writeToParcel(parcel, 0);
+        parcel.setDataPosition(0);
+        Intent received = Intent.CREATOR.createFromParcel(parcel);
+        received.setExtrasClassLoader(new ClassLoader(null) {});
+        app.sendBroadcast(received);
+        idle();
+        service.destroy();
+        String timeline = timeline();
+        assertTrue(timeline, timeline.contains("bluetooth call changed, last button KeyEvent"));
         assertNoCrash();
     }
 

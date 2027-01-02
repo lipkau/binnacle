@@ -585,6 +585,8 @@ public final class MainActivity extends Activity {
         buttonTest("swc_voice", "Steering wheel: voice");
         buttonTest("extra_short", "Extra button: short press");
         buttonTest("extra_long", "Extra button: long press");
+        buttonTest("home_short", "Home: short press");
+        buttonTest("home_long", "Home: long press");
         heading("Microphone in the top bar");
         body("With only Bluetooth connected, tap the microphone at the top left of the Dynavin home screen, then come back here. "
                 + "Repeat it while Z-Link shows Android Auto.");

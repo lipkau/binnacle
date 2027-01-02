@@ -79,7 +79,6 @@ public final class RecorderService extends Service {
             BUTTON_PREFIX + "REVERSE_ON", BUTTON_PREFIX + "REVERSE_OFF", ZLINK_STATUS);
     /** AOSP's BluetoothHeadsetClient, which the SDK hides. */
     private static final String CALL_CHANGED = "android.bluetooth.headsetclient.profile.action.AG_CALL_CHANGED";
-    private static final String EXTRA_CALL = "android.bluetooth.headsetclient.extra.CALL";
     private static final int[] PROFILES = {1, 2, 4, 5, 11, 12, 16, 17, 18};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -437,7 +436,7 @@ public final class RecorderService extends Service {
         for (String action : actions) f.addAction(action);
         receivers.add(register("SYSTEM", f));
 
-        // Whether a call came in or went out and when it was answered. The polled audio mode knows neither.
+        // The moment a call changes, to match it with the last button. The polled audio mode is up to a few seconds late.
         IntentFilter calls = new IntentFilter(CALL_CHANGED);
         calls.addAction(android.telephony.TelephonyManager.ACTION_PHONE_STATE_CHANGED);
         receivers.add(register("CALL", calls));
@@ -483,7 +482,12 @@ public final class RecorderService extends Service {
 
     private BroadcastReceiver register(String category, IntentFilter filter) {
         BroadcastReceiver receiver = new BroadcastReceiver() {
+            /** Other apps decide what is in a broadcast, and one that can't be read must not end the recording. */
             @Override public void onReceive(Context context, Intent intent) {
+                safe("broadcast " + intent.getAction(), () -> received(intent));
+            }
+
+            private void received(Intent intent) {
                 if (ZLINK_STATUS.equals(intent.getAction())) safe("z-link status", () -> InternetTest.zlink(intent.getStringExtra("status")));
                 if (Report.driving()) {
                     Drive d = drive;
@@ -492,8 +496,9 @@ public final class RecorderService extends Service {
                 }
                 String action = String.valueOf(intent.getAction());
                 if (CALL_CHANGED.equals(action)) {
-                    Report.event(category, "bluetooth call " + Redact.call(String.valueOf((Object) intent.getParcelableExtra(EXTRA_CALL)))
-                            + ", " + Buttons.justBefore());
+                    // The call itself is of a class that only Android's Bluetooth app has, so reading it throws.
+                    Report.event(category, "bluetooth call changed, " + Buttons.justBefore());
+                    pollCalls();
                     return;
                 }
                 String text = Dump.intent(intent);

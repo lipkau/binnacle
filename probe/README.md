@@ -29,7 +29,7 @@ Your answers are saved as you tap them, and Car Probe opens again where you left
 | 3. Scan the system        | Wait a few minutes while Car Probe reads the unit's settings, hardware and apps. A test of the cameras is optional.       |
 | 4. Watch the radio        | Check station changes and what DAB+ song text and pictures Android shares.                                                |
 | 5. Test radio control     | Let Car Probe change the station in five ways, and say which ones worked.                                                 |
-| 6. Test the buttons       | Press the steering wheel buttons and the extra button one at a time. Car Probe shows what reached it.                     |
+| 6. Test the buttons       | Press the steering wheel buttons, the extra button and Home one at a time. Car Probe shows what reached it.               |
 | 7. Test the phones        | Connect the Android phone, the iPhone and then both, and say what opened by itself. An internet test is optional.         |
 | 8. Test a call            | Answer and end a call with the steering wheel, and find out which microphone calls use. A test of the levels is optional. |
 | 9. Test opening by itself | See whether an app in the background may open Z-Link.                                                                     |
@@ -126,7 +126,8 @@ Changes to a value that the report hides anyway, such as the direction the car p
 Text in settings about phones or calls is left out, in the scan, in the timeline and in a drive recording.
 For the caller's name and number, the report has only whether the unit filled them in, and beside that the state of the call.
 Step 6 asks for one button press at a time and shows what reached Car Probe, and step 11 repeats that for the extra button with each home app.
-For a Bluetooth call the timeline has its direction, when it was answered and ended, and the last button seen before that, but never the number.
+For a Bluetooth call the timeline has each moment it changed, such as when it was answered or ended, with the last button seen before that.
+It has neither the direction nor the number: the unit sends them in a form that only its own Bluetooth app can read.
 
 ### After the unit slept
 

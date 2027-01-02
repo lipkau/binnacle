@@ -548,6 +548,93 @@ public class SmokeTest {
     }
 
     @Test
+    public void internetTestComparesWithAndWithoutAndroidAuto() throws Exception {
+        FakeServer.start("right-key");
+        ServiceController<RecorderService> service = Robolectric.buildService(RecorderService.class,
+                new Intent().putExtra("why", RecorderService.WHY_USER)).create().startCommand(0, 1);
+        Prefs.get(app).edit().clear().putString(Prefs.DEVICE_KEY, "right-key").putInt(Prefs.STEP, 6)
+                .putString(Prefs.STEP_NAME, "Test the phones").apply();
+        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
+        idle();
+        View root = controller.get().getWindow().getDecorView();
+
+        find(root, "Start the internet test").performClick();
+        internetChecks(2);
+        assertTrue(InternetTest.status(), InternetTest.status().contains("Online before: 3 of 3."));
+        controller.pause().stop();
+        // The unit gives up its own Wi-Fi for the phone. This check began before Z-Link reported that.
+        zlink("ACTION_ZJ_PHONEFOUND");
+        FakeServer.answer = new CountDownLatch(1);
+        idleFor(Duration.ofMillis(InternetTest.EVERY_MS));
+        zlink("CONNECTED");
+        FakeServer.answer.countDown();
+        waitForBackgroundWork();
+        FakeServer.offline = true;
+        internetChecks(3);
+        zlink("DISCONNECT");
+        internetChecks(1);
+        FakeServer.offline = false;
+        internetChecks(20);
+        assertFalse("ends by itself", InternetTest.running());
+
+        controller.restart().resume();
+        idleFor(Duration.ofSeconds(2));
+        String shown = shown(root);
+        assertTrue(shown, shown.contains("The unit has no internet while Android Auto or CarPlay is connected.\nOnline before: 3 of 3. While connected: 0 of 3. After: "));
+        assertTrue(shown, shown.contains(", back within "));
+        assertEquals("never the car's credential", Collections.singleton("Bearer none"), FakeServer.healthKeys);
+        int asked = FakeServer.requests.size();
+        internetChecks(2);
+        assertEquals("no more requests", asked, FakeServer.requests.size());
+        Report.flush();
+        String timeline = new String(Files.readAllBytes(new File(Report.dir(), "timeline.log").toPath()), StandardCharsets.UTF_8);
+        assertTrue("in the report", timeline.contains("[TEST] internet test ended (time is over): The unit has no internet while"));
+        controller.pause().stop().destroy();
+        service.destroy();
+        assertNoCrash();
+    }
+
+    @Test
+    public void internetTestGivesNoAnswerItCannotKnow() throws Exception {
+        FakeServer.start("right-key");
+        ServiceController<RecorderService> service = Robolectric.buildService(RecorderService.class,
+                new Intent().putExtra("why", RecorderService.WHY_USER)).create().startCommand(0, 1);
+        idle();
+        InternetTest.start(app);
+        internetChecks(2);
+        InternetTest.stop("test");
+        assertTrue(InternetTest.status(), InternetTest.status().startsWith("No answer: Z-Link didn't report a connection"));
+
+        // Without internet before or after, the phone connection may not be what is missing it.
+        FakeServer.offline = true;
+        InternetTest.start(app);
+        internetChecks(1);
+        zlink("CONNECTED");
+        internetChecks(2);
+        service.destroy();
+        assertFalse("ends with the recording", InternetTest.running());
+        assertTrue(InternetTest.status(), InternetTest.status().startsWith("No answer: the unit was never online"));
+        InternetTest.zlink("DISCONNECT");
+        assertNoCrash();
+    }
+
+    /** Waits for the running check and for this many more. */
+    private void internetChecks(int n) throws Exception {
+        for (int i = 0; i < n; i++) {
+            waitForBackgroundWork();
+            idle(); // The result arrives on the main thread.
+            idleFor(Duration.ofMillis(InternetTest.EVERY_MS));
+        }
+        waitForBackgroundWork();
+        idle();
+    }
+
+    private void zlink(String status) {
+        app.sendBroadcast(new Intent("com.zjinnova.zlink").putExtra("status", status));
+        idle();
+    }
+
+    @Test
     public void changedSettingsAreRecordedWithoutPrivateText() throws Exception {
         UnitSettings.values.clear();
         UnitSettings.values.put(SettingsWatch.DAB_STATION, "hr3");
@@ -1874,6 +1961,8 @@ public class SmokeTest {
         /** Why the server doesn't accept a credential. */
         static volatile String refusal;
         static volatile boolean offline;
+        /** The credentials sent with a check for internet. */
+        static final Set<String> healthKeys = ConcurrentHashMap.newKeySet();
         /** How many accepted passphrases the car gets no answer to. */
         static volatile int passphraseAnswersLost;
         /** The car gets no answer when it asks whether it is connected. */
@@ -1902,6 +1991,7 @@ public class SmokeTest {
             disconnected.clear();
             refusal = "unauthorized";
             offline = false;
+            healthKeys.clear();
             passphraseAnswersLost = 0;
             checksLost = false;
             // Java allows one factory per JVM.
@@ -1929,6 +2019,10 @@ public class SmokeTest {
                         }
                     }
                     if (interrupted) Thread.currentThread().interrupt();
+                    if (url.getPath().equals("/healthz")) {
+                        healthKeys.add(getRequestProperty("Authorization"));
+                        return code = 200;
+                    }
                     String key = getRequestProperty("Authorization").substring("Bearer ".length());
                     if (url.getPath().equals("/v1/pairing")) {
                         if (getRequestMethod().equals("POST")) pairing = key;
@@ -2049,7 +2143,7 @@ public class SmokeTest {
             for (Thread t : Thread.getAllStackTraces().keySet()) {
                 String n = t.getName();
                 busy |= n.equals("scan") || n.equals("export") || n.equals("save") || n.equals("snapshot") || n.equals("upload")
-                        || n.equals("cameratest") || n.equals("update") || n.equals("connect") || n.equals("upload-abort");
+                        || n.equals("cameratest") || n.equals("update") || n.equals("connect") || n.equals("upload-abort") || n.equals("internet-test");
             }
             if (!busy) return;
         }

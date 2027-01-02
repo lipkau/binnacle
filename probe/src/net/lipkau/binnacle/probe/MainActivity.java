@@ -108,6 +108,7 @@ public final class MainActivity extends Activity {
     private TextView liveStation;
     private final Map<String, TextView> liveButtons = new LinkedHashMap<>();
     private TextView liveCamera;
+    private TextView liveInternet;
     private String lastKey = "Nothing pressed yet";
     private int step;
 
@@ -267,6 +268,7 @@ public final class MainActivity extends Activity {
         liveStation = null;
         liveButtons.clear();
         liveCamera = null;
+        liveInternet = null;
         content.removeAllViews();
         stepLabel.setText("Step " + (step + 1) + " of " + TITLES.length);
         titleView.setText(TITLES[step]);
@@ -335,6 +337,7 @@ public final class MainActivity extends Activity {
         if (liveCode != null) liveCode.setText(timeLeft(shownWaiting.secondsLeft()));
         if (liveMic != null) liveMic.setText(Audio.testStatus.isEmpty() ? "Not tested yet" : Audio.testStatus);
         if (liveCamera != null) liveCamera.setText(Cameras.testStatus.isEmpty() ? "Not tested yet" : Cameras.testStatus);
+        if (liveInternet != null) liveInternet.setText(InternetTest.status());
         if (liveExport != null) liveExport.setText(exportStatus);
         if (liveStation != null) liveStation.setText(stationText());
         for (Map.Entry<String, TextView> e : liveButtons.entrySet()) e.getValue().setText(Buttons.status(e.getKey()));
@@ -382,7 +385,7 @@ public final class MainActivity extends Activity {
                 + "addresses are shortened, and message and notification texts are not recorded. The optional drive test "
                 + "records where, when and how fast you drove. Car Probe uses the internet only for the "
                 + "probe server: to upload the reports you saved, which you can turn off in step 13, and when you connect, "
-                + "check for updates or get the launcher. It works the same without it.");
+                + "check for updates, get the launcher or test the internet in step 7. It works the same without it.");
         if (prefs.getLong(Prefs.SEEN_VERSION, 0) > 0 && !Perms.notificationAccess(this)) {
             note("After an update, check that notification access below is still allowed.");
         }
@@ -585,6 +588,27 @@ public final class MainActivity extends Activity {
         answer("phone_both_app", "What did Z-Link do?", "Picked one itself", "Showed a list", "Nothing");
         answer("phone_both_winner", "Which phone ended up connected?", "Android", "iPhone", "Neither");
         answer("phone_radio_return", "After a phone disconnected, did the radio come back by itself?", "Yes", "No");
+
+        heading("Internet during Android Auto");
+        body("This finds out whether the Dynavin itself has internet while Android Auto is connected. Car Probe asks the probe "
+                + "server for a tiny page every 15 seconds for 5 minutes, also behind Z-Link.\n"
+                + "1. Turn off both phones' Bluetooth, so Android Auto isn't connected. Give the Dynavin internet, for example with "
+                + "the Pixel's hotspot.\n2. Tap Start the internet test and wait until \"Online before\" counts at least one check.\n"
+                + "3. Turn on the Pixel's Bluetooth, let Android Auto connect, and leave it connected for a minute.\n"
+                + "4. Turn the Pixel's Bluetooth and Wi-Fi off to end Android Auto, turn its hotspot on again, and come back here.");
+        add(button("Start the internet test", true, v -> startInternetTest()), dp(68));
+        liveInternet = status();
+        note("If there is no internet while connected, try it once more with Bluetooth tethering instead of the hotspot on the Pixel.");
+    }
+
+    private void startInternetTest() {
+        String problem = null;
+        if (RecorderService.instance == null) problem = "Recording has not started. Try again in a moment";
+        else if (Report.driving()) problem = "Finish the drive in step 12 first";
+        else if (InternetTest.running()) problem = "The test is already running";
+        else InternetTest.start(this);
+        if (problem != null) Toast.makeText(this, problem, Toast.LENGTH_LONG).show();
+        refreshLive();
     }
 
     private void phoneTest(String id, String title) {
@@ -780,6 +804,7 @@ public final class MainActivity extends Activity {
         if (service == null) problem = "Recording has not started. Try again in a moment";
         else if (scanning || !prefs.getBoolean(Prefs.SCAN_DONE, false)) problem = "Finish the scan in step 3 first";
         else if (exporting) problem = "Wait until the report is saved";
+        else if (InternetTest.running()) problem = "Wait until the internet test in step 7 is over";
         else if (Report.driving() && !service.driveRunning()) problem = "Finish the earlier drive first, using the button below";
         else problem = service.startDrive(prefs.getString("answer_drive_screen", "not answered"));
         Toast.makeText(this, problem == null ? "Recording the drive" : problem, Toast.LENGTH_LONG).show();

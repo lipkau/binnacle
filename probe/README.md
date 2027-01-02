@@ -27,7 +27,7 @@ Your answers are saved as you tap them, and Car Probe opens again where you left
 | 1. Get ready              | Allow access, [connect the car](#connecting-the-car), and get updates and the launcher.                                   |
 | 2. Pick the apps          | Check which apps are the radio, Z-Link and the Dynavin home screen.                                                       |
 | 3. Scan the system        | Wait a few minutes while Car Probe reads the unit's settings, hardware and apps. A test of the cameras is optional.       |
-| 4. Watch the radio        | Change the station and see whether the name that the unit stores follows.                                                 |
+| 4. Watch the radio        | Check station changes and what DAB+ song text and pictures Android shares.                                                |
 | 5. Test radio control     | Let Car Probe change the station in five ways, and say which ones worked.                                                 |
 | 6. Test the buttons       | Press the steering wheel buttons and the extra button one at a time. Car Probe shows what reached it.                     |
 | 7. Test the phones        | Connect the Android phone, the iPhone and then both, and say what opened by itself.                                       |
@@ -40,6 +40,13 @@ Your answers are saved as you tap them, and Car Probe opens again where you left
 
 Car Probe starts recording in step 3 and goes on until you tap "Stop recording" in step 13.
 The top right says whether it is recording.
+
+To test DAB+ in step 4, allow notification access in step 1 and select the radio in step 2.
+While parked, wait for the radio’s Now Playing screen to show song text and artwork, return to Car Probe with the radio playing and tap **Check DAB+ text and picture**.
+Close the preview, tap what matched and repeat after the song or picture changes.
+The report records the selected radio session’s text and picture dimensions, never the picture itself.
+A picture link is reported separately and stays unopened.
+
 It only observes: it sends a radio command or opens another app only when you tap a button for it.
 
 In step 6 you tap a test and press the button within 10 seconds:

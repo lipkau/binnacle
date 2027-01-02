@@ -288,6 +288,19 @@ public final class RecorderService extends Service {
         return media.snapshot();
     }
 
+    RadioSample radioSample(String radioPackage) {
+        if (radioPackage == null) return new RadioSample("Pick the radio app in step 2.", null);
+        if (!Perms.notificationAccess(this)) return new RadioSample("Allow notification access in step 1.", null);
+        if (!media.isAttached()) return new RadioSample("Waiting for media access. Try again shortly.", null);
+        try {
+            MediaController radio = media.pick(radioPackage);
+            if (radio == null) return new RadioSample("No active session for the selected radio app.", null);
+            return RadioSample.read(radio.getMetadata());
+        } catch (RuntimeException e) {
+            return new RadioSample("Could not read the radio session.", null);
+        }
+    }
+
     String sessionSummary(String radioPackage) {
         MediaController c = media.pick(radioPackage);
         return c == null ? null : c.getPackageName();

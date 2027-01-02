@@ -73,9 +73,10 @@ public final class RecorderService extends Service {
     private static final int ACTIONS_PER_RECEIVER = 200;
     private static final String BUTTON_PREFIX = "dynavin.intent.action.";
     private static final String BUTTON_ACTION = BUTTON_PREFIX + "KeyEvent";
+    private static final String ZLINK_STATUS = "com.zjinnova.zlink";
     /** Broadcasts seen on the unit. Listened for even before a scan. */
     private static final List<String> KNOWN_ACTIONS = java.util.Arrays.asList(BUTTON_ACTION, BUTTON_ACTION + "_Simulator",
-            BUTTON_PREFIX + "REVERSE_ON", BUTTON_PREFIX + "REVERSE_OFF", "com.zjinnova.zlink");
+            BUTTON_PREFIX + "REVERSE_ON", BUTTON_PREFIX + "REVERSE_OFF", ZLINK_STATUS);
     /** AOSP's BluetoothHeadsetClient, which the SDK hides. */
     private static final String CALL_CHANGED = "android.bluetooth.headsetclient.profile.action.AG_CALL_CHANGED";
     private static final String EXTRA_CALL = "android.bluetooth.headsetclient.extra.CALL";
@@ -266,6 +267,7 @@ public final class RecorderService extends Service {
             BluetoothProfile proxy = proxies.valueAt(i);
             safe("bluetooth", () -> adapter.closeProfileProxy(key, proxy));
         }
+        InternetTest.stop("recording stopped");
         Report.event("REC", "recording stopped");
         instance = null;
         super.onDestroy();
@@ -482,6 +484,7 @@ public final class RecorderService extends Service {
     private BroadcastReceiver register(String category, IntentFilter filter) {
         BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
+                if (ZLINK_STATUS.equals(intent.getAction())) safe("z-link status", () -> InternetTest.zlink(intent.getStringExtra("status")));
                 if (Report.driving()) {
                     Drive d = drive;
                     if (d != null && "VENDOR".equals(category)) d.broadcast(intent);

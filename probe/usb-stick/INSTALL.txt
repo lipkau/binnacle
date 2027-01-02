@@ -23,6 +23,8 @@ Car Probe: diagnostic app for the Dynavin
    and stay on the screen until it says Done. It keeps no pictures.
    Step 6 tests the steering wheel buttons and the extra button one at a time: tap a
    test, then press that button within 10 seconds.
+   Step 7 ends with an optional test of the internet during Android Auto. It takes 5
+   minutes, and the Dynavin needs internet when you start it, such as the Pixel's hotspot.
    Step 8 has you call the Pixel from the iPhone and answer with the steering wheel,
    then call your mailbox while tapping each microphone, and test the microphones' levels.
    Keep your test home app installed: step 11 switches between it and the

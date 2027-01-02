@@ -30,7 +30,7 @@ Your answers are saved as you tap them, and Car Probe opens again where you left
 | 4. Watch the radio        | Check station changes and what DAB+ song text and pictures Android shares.                                                |
 | 5. Test radio control     | Let Car Probe change the station in five ways, and say which ones worked.                                                 |
 | 6. Test the buttons       | Press the steering wheel buttons and the extra button one at a time. Car Probe shows what reached it.                     |
-| 7. Test the phones        | Connect the Android phone, the iPhone and then both, and say what opened by itself.                                       |
+| 7. Test the phones        | Connect the Android phone, the iPhone and then both, and say what opened by itself. An internet test is optional.         |
 | 8. Test a call            | Answer and end a call with the steering wheel, and find out which microphone calls use. A test of the levels is optional. |
 | 9. Test opening by itself | See whether an app in the background may open Z-Link.                                                                     |
 | 10. Test a fresh start    | Turn the ignition off for two minutes and on again, and say what came back.                                               |
@@ -92,7 +92,7 @@ The server can't send the unit anything else.
 Car Probe uses the internet only for the probe server, `https://probe.services.lipkau.net`.
 It uploads saved reports of up to 25 MB by itself, over any connection with internet, including a phone's hotspot.
 A checkbox in step 13 turns that off.
-Everything else starts with a tap: connecting the car, uploading a larger report, and checking for, downloading and installing updates or the launcher.
+Everything else starts with a tap: connecting the car, uploading a larger report, checking for, downloading and installing updates or the launcher, and the internet test in step 7.
 It uses the connection that the unit has, and never changes the Wi-Fi.
 
 ![Step 13 with a report that waits to be uploaded](screenshots/upload.png)
@@ -146,6 +146,15 @@ The optional microphone level test in step 8 needs the microphone permission.
 It keeps only numbers per microphone: levels, clipping and how the sound spreads over pitch bands.
 No sound is saved.
 
+### Internet during Android Auto
+
+For wireless Android Auto the unit turns its Wi-Fi into a hotspot for the phone, which ends the connection it had.
+The test in step 7 finds out whether it still reaches the internet in some other way.
+It asks the probe server for a page of three bytes every 15 seconds for 5 minutes, without the car's credential, and goes on behind Z-Link.
+Step 7 then shows how many checks got through before, during and after the connection, as Z-Link reports it.
+The timeline has every check, with the kind of error but no address.
+The test can't run during a drive recording, and ends with the recording.
+
 ### Hardware
 
 To find out which hardware an app of our own could use without Dynavin's apps, the scan in step 3 writes `hardware/`.
@@ -177,6 +186,7 @@ What came after that has run only on a simulated unit, in the tests:
 - **From 2.8:** installing the launcher from step 1.
 - **From 2.9:** going on with a recording by itself [after the unit slept](#after-the-unit-slept), and noting how much is missing.
   Also the time and version of each answer, the entries for settings that keep changing, and leaving callers' names and numbers out of the settings in a report.
+- **From 2.10:** the internet test in step 7.
 
 The pictures above come from those tests too.
 

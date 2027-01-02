@@ -19,8 +19,8 @@ import java.util.Set;
 /**
  * Keeps saved reports in an outbox until the server confirms it has them, so a report survives a failed upload, a
  * restart or a newer save. Small reports are uploaded without asking, unless the user turned that off; any other only
- * after the user tapped Upload. {@link UploadJob} runs this whenever there is a connection. Everything that has to
- * survive a power cut is in the outbox folder and in {@link #notes}.
+ * after the user tapped Upload. {@link Crashes} go out before the reports. {@link UploadJob} runs this whenever there is
+ * a connection. Everything that has to survive a power cut is in the folders of both and in {@link #notes}.
  */
 final class Uploader {
     /** Larger reports are uploaded only after the user agreed, because a phone hotspot may be paying. */
@@ -34,6 +34,8 @@ final class Uploader {
     private static final long COUNT_FROM = 1024 * 1024;
     /** How long to leave a server alone that limits requests or has no room. */
     private static final long LATER_MS = 60 * 60_000;
+    /** Long enough for Android to end the process that crashed, so that a new one does the work. */
+    private static final long AFTER_CRASH_MS = 60_000;
 
     // What the notes about a report start with; its file name follows.
     /** The user tapped Upload for it, so it goes out whatever its size is. */
@@ -53,6 +55,13 @@ final class Uploader {
     private static final class Stopped extends Server.Failure {
         Stopped(String why) {
             super(why, true);
+        }
+    }
+
+    /** The user turned crash reports off while this one was being sent. */
+    private static final class Gone extends Server.Failure {
+        Gone() {
+            super("It was deleted.", false, true);
         }
     }
 
@@ -168,6 +177,8 @@ final class Uploader {
         for (File f : waiting(c)) edit.remove(AGREED + f.getName());
         edit.commit();
         UploadJob.cancel(c);
+        // Crash reports have a setting of their own, so they still go out.
+        schedule(c);
         if (running) stop("you turned automatic uploads off.");
     }
 
@@ -177,8 +188,9 @@ final class Uploader {
         return notes.getBoolean(AGREED + f.getName(), false) || automatic(c) && f.length() <= ASK_ABOVE;
     }
 
-    /** The oldest report that may be sent and isn't in {@code tried}. */
+    /** The oldest crash report, or else the oldest report that may be sent, that isn't in {@code tried}. */
     private static File next(Context c, Set<String> tried) {
+        if (Crashes.on(c)) for (File f : Crashes.waiting(c)) if (!tried.contains(f.getName())) return f;
         for (File f : waiting(c)) if (!tried.contains(f.getName()) && maySend(c, f)) return f;
         return null;
     }
@@ -197,6 +209,19 @@ final class Uploader {
     /** Makes up for a job that Android lost, without shortening the pause of one that is waiting. */
     static synchronized void ensureScheduled(Context c) {
         if (!running && !UploadJob.waiting(c)) schedule(c);
+    }
+
+    /** A crash report was added. It is small and not urgent, so it doesn't shorten a pause either. */
+    static synchronized void crashWaits(Context c) {
+        if (running || !UploadJob.waiting(c)) schedule(c);
+    }
+
+    /**
+     * Called while Car Probe crashes: asks Android to start it again later, because nothing else may do so for days. It
+     * takes no lock, which another thread could hold, and the job checks again whether anything may be sent.
+     */
+    static void planAfterCrash(Context c) {
+        if (Connection.ready(c) && !Report.driving() && !UploadJob.waiting(c)) UploadJob.submit(c, AFTER_CRASH_MS);
     }
 
     /**
@@ -245,6 +270,11 @@ final class Uploader {
         if (Report.driving()) throw new Stopped("The upload stopped: a drive is being recorded.");
     }
 
+    private static void checkStop(File zip) throws Server.Failure {
+        checkStop();
+        if (!zip.exists()) throw new Gone();
+    }
+
     private static boolean run(Context c) {
         // Connecting can replace the credential. It schedules the uploads when it is done.
         if (running || Connection.busy() || !hasWork(c)) return false;
@@ -285,17 +315,23 @@ final class Uploader {
         Set<String> tried = new HashSet<>();
         StringBuilder problems = new StringBuilder();
         int sent = 0;
+        int crashes = 0;
+        int crashesSent = 0;
         End end = End.DONE;
         File zip;
         while ((zip = next(c, tried)) != null) {
             String name = zip.getName();
             tried.add(name);
+            boolean crash = Crashes.isCrash(c, zip);
+            if (crash) crashes++;
             String key = Prefs.get(c).getString(Prefs.DEVICE_KEY, null);
             try {
                 checkStop();
                 if (key == null) return End.DONE;
                 send(c, zip, key);
-                sent++;
+                if (crash) crashesSent++; else sent++;
+            } catch (Gone f) {
+                forget(c, name);
             } catch (Server.Failure f) {
                 Report.event("UPLOAD", name + " failed: " + f.getMessage());
                 if (f instanceof Stopped) {
@@ -314,13 +350,18 @@ final class Uploader {
                 if (f.retry) {
                     end = UploadJob.online(c) ? End.RETRY : End.RECONNECT;
                     problems.append("\n").append(name).append(" stays waiting: ").append(f.getMessage());
+                } else if (crash) {
+                    // Nobody is going to look after it, and it would take the place of another one.
+                    zip.delete();
+                    forget(c, name);
                 } else {
                     notes(c).edit().putString(STOPPED + name, f.getMessage()).commit();
                 }
             }
         }
-        int all = tried.size();
-        status = (sent == all ? sent == 1 ? "The report is on the server." : "All " + sent + " reports are on the server."
+        int all = tried.size() - crashes;
+        status = (all == 0 ? crashesSent == 0 ? "" : crashesSent == 1 ? "A crash report is on the server." : crashesSent + " crash reports are on the server."
+                : sent == all ? sent == 1 ? "The report is on the server." : "All " + sent + " reports are on the server."
                 : "Uploaded " + sent + " of " + all + " reports.") + problems;
         return end;
     }
@@ -336,7 +377,7 @@ final class Uploader {
         long before = 0;
         for (int attempt = 0; ; attempt++) {
             try {
-                checkStop();
+                checkStop(zip);
                 Reports.Held held = Reports.held(sha256, key);
                 // As long as each attempt gets further, a weak connection only makes the upload slow.
                 if (held.bytes > before) attempt = 0;
@@ -348,7 +389,7 @@ final class Uploader {
                     else mayStartAgain(c, zip);
                     boolean[] counted = {offset > 0};
                     Reports.upload(zip, sha256, key, offset, (done, total) -> {
-                        checkStop();
+                        checkStop(zip);
                         if (done >= Math.min(total, COUNT_FROM) && !counted[0]) {
                             counted[0] = true;
                             SharedPreferences notes = notes(c);
@@ -362,10 +403,10 @@ final class Uploader {
                 forget(c, zip.getName());
                 return;
             } catch (Server.Failure f) {
-                checkStop();
+                checkStop(zip);
                 if (!f.retry || attempt >= RETRY_MS.length) throw f;
             } catch (IOException | RuntimeException e) {
-                checkStop();
+                checkStop(zip);
                 if (attempt >= RETRY_MS.length) {
                     throw new Server.Failure("no connection to the server (" + e.getClass().getSimpleName()
                             + "). Check the Wi-Fi.", true);
@@ -401,7 +442,9 @@ final class Uploader {
         File[] files = waiting(c);
         StringBuilder s = new StringBuilder(status);
         if (s.length() > 0) s.append('\n');
-        if (files.length == 0) return s.append("No reports waiting.").toString();
+        int crashes = Crashes.waiting(c).length;
+        if (crashes > 0) s.append(crashes).append(crashes == 1 ? " crash report" : " crash reports").append(" waiting.\n");
+        if (files.length == 0) return s.append("No saved reports waiting.").toString();
         s.append(files.length).append(files.length == 1 ? " report" : " reports").append(" waiting (")
                 .append(size(waitingBytes(c))).append(").");
         if (Report.driving()) return s.append(" Uploads wait until you finish the drive in step 12.").toString();

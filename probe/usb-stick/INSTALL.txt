@@ -46,6 +46,8 @@ Car Probe: diagnostic app for the Dynavin
    internet, also over your phone's hotspot. For a larger one, tap "Upload now" in step 13.
    You can drive off meanwhile: it continues where it stopped. During a drive recording
    uploads wait. A checkbox in step 13 turns uploading by itself off.
+   If Car Probe or the launcher crashes, Car Probe sends a short crash report in the same
+   way. Another checkbox in step 13 turns that off.
    Otherwise bring back the file binnacle-probe-report-....zip.
 7. Updates: in step 1, tap "Check for updates", then "Download". Car Probe checks the
    new version. To install it, park, tap "I'm parked: install" and confirm.

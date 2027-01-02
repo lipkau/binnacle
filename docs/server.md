@@ -1,6 +1,6 @@
 # Probe server
 
-The server in [`server/`](../server) collects the reports that Car Probe uploads, and offers the unit new builds of Car Probe and the launcher.
+The server in [`server/`](../server) collects the reports and crash reports that Car Probe uploads, and offers the unit new builds of Car Probe and the launcher.
 This page is its reference.
 To set up everything from the start, follow the [setup guide](setup.md).
 
@@ -238,6 +238,14 @@ Without a working key, install the newer Car Probe from a USB stick, as [`INSTAL
 | `GET /healthz`                                                  | `ok`, without a credential, for the container health check.                                                                                                                                                                                                                                               |
 
 Reports are opaque files: the server never unpacks or opens them. It deletes them after `RETENTION_DAYS`.
+
+A crash report of Car Probe or the launcher comes in the same way and counts towards the same limits.
+It is a ZIP of a few kilobytes with one file, `crash.txt`, which no saved report has:
+
+```sh
+cd <DATA_DIR>/reports
+for f in *.zip; do unzip -p "$f" crash.txt 2>/dev/null; done
+```
 
 ## Image
 

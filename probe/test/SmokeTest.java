@@ -18,6 +18,7 @@ import android.content.ContentProvider;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -38,6 +39,7 @@ import android.location.LocationManager;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
@@ -54,6 +56,7 @@ import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeReader;
 
 import net.lipkau.binnacle.shared.Checks;
+import net.lipkau.binnacle.shared.Crash;
 import net.lipkau.binnacle.shared.DeviceKey;
 
 import org.json.JSONObject;
@@ -105,6 +108,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 
 import javax.net.ssl.HttpsURLConnection;
 
@@ -1655,6 +1659,180 @@ public class SmokeTest {
         app.getSystemService(JobScheduler.class).cancelAll();
         new BootReceiver().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
         assertTrue(pendingJob() != null);
+    }
+
+    @Test
+    public void launchersCrashGoesOutByItselfAndOnlyOnce() throws Exception {
+        connect();
+        Robolectric.setupContentProvider(DeviceKeyProvider.class, DeviceKey.PROVIDER.getAuthority());
+        signedApp("net.lipkau.binnacle.launcher", 20001, app.getPackageName());
+        signedApp("com.evil", 20002, null);
+        try {
+            ShadowBinder.setCallingUid(20002);
+            try {
+                handOver(1, "from another app");
+                throw new AssertionError("took a report from another app");
+            } catch (SecurityException expected) {
+                // As it should.
+            }
+            ShadowBinder.setCallingUid(20001);
+            assertTrue(handOver(1, "the launcher crashed"));
+            assertTrue("waits for a connection", pendingJob() != null && FakeServer.requests.isEmpty());
+            online(true);
+            startJob();
+            waitForBackgroundWork();
+            assertEquals(1, FakeServer.received.size());
+            byte[] sent = FakeServer.received.values().iterator().next();
+            try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(sent))) {
+                assertEquals("crash.txt", zip.getNextEntry().getName());
+                byte[] text = new byte[100];
+                assertEquals("the launcher crashed", new String(text, 0, zip.read(text), StandardCharsets.UTF_8));
+            }
+            assertEquals(0, Crashes.waiting(app).length);
+
+            assertTrue("dealt with, so the launcher deletes it", handOver(1, "the launcher crashed"));
+            assertEquals("but not sent again", 0, Crashes.waiting(app).length);
+        } finally {
+            ShadowBinder.reset();
+        }
+    }
+
+    @Test
+    public void aCrashLoopIsLimitedAndLeavesSavedReportsAlone() throws Exception {
+        connect();
+        for (int i = 0; i < 5; i++) {
+            File zip = new File(app.getCacheDir(), "report-" + i + ".zip");
+            Files.write(zip.toPath(), new byte[] {(byte) i});
+            Uploader.queue(app, zip);
+        }
+        for (int i = 0; i < 20; i++) assertTrue(Crashes.take(app, id(i), "crash " + i));
+        assertEquals(5, Crashes.waiting(app).length);
+        assertEquals("saved reports stay", 5, Uploader.waiting(app).length);
+        online(true);
+        startJob();
+        waitForBackgroundWork();
+        assertEquals("all sent: " + Uploader.status, 10, FakeServer.bodies);
+
+        Crashes.take(app, id(30), "crash 30");
+        assertEquals("no more today", 0, Crashes.waiting(app).length);
+        SharedPreferences prefs = app.getSharedPreferences("crashes", 0);
+        long old = System.currentTimeMillis() - Duration.ofDays(2).toMillis();
+        prefs.edit().putString("seen", prefs.getString("seen", "").replaceAll("(?m)^\\d+", "" + old)).commit();
+        Crashes.take(app, id(0), "crash 0");
+        assertEquals("the same crash, never again", 0, Crashes.waiting(app).length);
+        Crashes.take(app, id(30), "crash 30");
+        assertEquals("another one, tomorrow", 1, Crashes.waiting(app).length);
+    }
+
+    @Test
+    public void crashReportsCanBeTurnedOff() throws Exception {
+        connect();
+        online(true);
+        Crashes.take(app, id(1), "crash");
+        FakeServer.answer = new CountDownLatch(1);
+        startJob();
+        for (int i = 0; i < 100 && FakeServer.requests.isEmpty(); i++) Thread.sleep(20);
+        ActivityController<MainActivity> controller = lastStep();
+        CheckBox box = checkBox(controller.get().getWindow().getDecorView(), "Send crash reports by itself");
+        assertTrue("on by default", box.isChecked());
+        box.performClick();
+        FakeServer.answer.countDown();
+        waitForBackgroundWork();
+        assertEquals("the one being sent didn't leave", 0, FakeServer.bodies);
+        assertEquals("nothing waits", 0, Crashes.waiting(app).length);
+
+        List<Throwable> android = crash();
+        assertEquals(1, android.size());
+        assertEquals("not kept", 0, Crash.kept(app).length);
+        assertTrue("dropped for the launcher", Crashes.take(app, id(2), "crash"));
+        assertEquals(0, Crashes.waiting(app).length);
+        controller.pause().stop().destroy();
+    }
+
+    @Test
+    public void ownCrashIsSentByTheNextProcess() throws Exception {
+        connect();
+        online(true);
+        List<Throwable> android = crash();
+        assertEquals("Android hears of it", 1, android.size());
+        assertEquals(1, Crash.kept(app).length);
+        assertTrue("nothing sent, and not before the process is gone", FakeServer.requests.isEmpty() && pendingJob().getMinLatencyMillis() >= 60_000);
+
+        Crashes.collect(app);
+        assertEquals("taken over", 0, Crash.kept(app).length);
+        startJob();
+        waitForBackgroundWork();
+        assertEquals("on the server: " + Uploader.status, 1, FakeServer.bodies);
+        assertEquals(0, Crashes.waiting(app).length);
+    }
+
+    @Test
+    public void crashReportsWaitForTheEndOfADrive() throws Exception {
+        connect();
+        online(true);
+        Report.setDriving(true);
+        try {
+            crash();
+            Crashes.collect(app);
+            assertEquals(1, Crashes.waiting(app).length);
+            assertNull("nothing planned", pendingJob());
+            assertFalse("a job that is left does nothing", newJob().onStartJob(Shadow.newInstanceOf(JobParameters.class)));
+        } finally {
+            Report.setDriving(false);
+        }
+        Uploader.schedule(app);
+        assertTrue("planned after the drive", pendingJob() != null);
+    }
+
+    @Test
+    public void crashReportsGoOutWithoutAutomaticUploads() throws Exception {
+        queued("report.zip", "small");
+        Crashes.take(app, id(1), "crash");
+        Uploader.setAutomatic(app, false);
+        assertTrue("still planned", pendingJob() != null);
+        online(true);
+        startJob();
+        waitForBackgroundWork();
+        assertEquals("only the crash report", 1, FakeServer.bodies);
+        assertEquals(1, Uploader.waiting(app).length);
+    }
+
+    @Test
+    public void aRefusedCrashReportIsDropped() throws Exception {
+        connect();
+        online(true);
+        Crashes.take(app, id(1), "crash");
+        FakeServer.refusals.put(Checks.sha256(Crashes.waiting(app)[0]), 400);
+        startJob();
+        app.getSystemService(JobScheduler.class).cancelAll();
+        waitForBackgroundWork();
+        assertEquals(0, Crashes.waiting(app).length);
+        assertNull("nothing planned", pendingJob());
+    }
+
+    private static String id(int crash) {
+        return Checks.sha256(new byte[] {(byte) crash});
+    }
+
+    private boolean handOver(int crash, String text) {
+        Bundle report = new Bundle();
+        report.putString(Crash.ID, id(crash));
+        report.putString(Crash.TEXT, text);
+        return app.getContentResolver().call(DeviceKey.PROVIDER, Crash.METHOD, null, report).getBoolean(Crash.TAKEN);
+    }
+
+    /** Crashes this process, and returns what reached Android's own handler. */
+    private List<Throwable> crash() {
+        List<Throwable> android = new ArrayList<>();
+        Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
+        try {
+            Thread.setDefaultUncaughtExceptionHandler((thread, error) -> android.add(error));
+            ProbeApp.handleCrashes(app);
+            Thread.getDefaultUncaughtExceptionHandler().uncaughtException(Thread.currentThread(), new IllegalStateException("test"));
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before);
+        }
+        return android;
     }
 
     private interface Block {

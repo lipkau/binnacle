@@ -36,6 +36,8 @@ final class Prefs {
     static final String CONNECTION_PROBLEM = "connection_problem";
     /** Whether small reports are uploaded without asking. On if absent. */
     static final String AUTO_UPLOAD = "auto_upload";
+    /** Whether the crash reports of both apps are kept and uploaded. On if absent. */
+    static final String CRASH_REPORTS = "crash_reports";
     /** The version that last ran, to notice an update and recheck notification access. */
     static final String SEEN_VERSION = "seen_version";
 

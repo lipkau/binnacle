@@ -1,6 +1,6 @@
 # 2. Small reports upload by themselves
 
-Status: accepted, 2026-12-29
+Status: accepted, 2026-12-29; [ADR 4](0004-crash-reports.md) adds crash reports
 
 ## Context
 

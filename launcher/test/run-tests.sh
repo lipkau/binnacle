@@ -6,4 +6,4 @@ APP=$(cd "$(dirname "$0")/.." && pwd)
 ROOT=$APP/../probe
 source "$ROOT/tools.sh"
 source "$ROOT/test/robolectric.sh"
-robolectric "$APP" net.lipkau.binnacle.launcher LauncherTest UpdatesTest
+robolectric "$APP" net.lipkau.binnacle.launcher LauncherTest UpdatesTest CrashTest

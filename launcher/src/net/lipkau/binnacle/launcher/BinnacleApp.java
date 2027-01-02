@@ -17,6 +17,7 @@ public final class BinnacleApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        CrashReports.start(this);
         phones = new Phones(this);
         media = new Media(this);
         unit = new UnitSettings(this);

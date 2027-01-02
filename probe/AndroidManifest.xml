@@ -3,10 +3,10 @@
      updates. 2.0 moved from app.carprobe.dynavin; see CONTRIBUTING.md. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="net.lipkau.binnacle.probe"
-    android:versionCode="15"
-    android:versionName="2.11">
+    android:versionCode="16"
+    android:versionName="2.12">
 
-    <!-- Only for the probe server. Small reports upload by themselves; connecting this car, uploading large reports,
+    <!-- Only for the probe server. Small reports and crash reports upload by themselves; connecting this car, uploading large reports,
          fetching updates and testing the internet start with a tap. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Installs a checked update or the launcher from the probe server. Android asks the user to confirm each one. -->
@@ -93,7 +93,7 @@
 
         <receiver android:name=".InstallReceiver" android:exported="false" />
 
-        <!-- Gives the launcher this car's credential. It refuses every app that isn't signed with Car Probe's key. -->
+        <!-- Gives the launcher this car's credential and takes its crash reports. It refuses every app that isn't signed with Car Probe's key. -->
         <provider
             android:name=".DeviceKeyProvider"
             android:authorities="net.lipkau.binnacle.probe.devicekey"

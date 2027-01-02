@@ -92,6 +92,7 @@ The server can't send the unit anything else.
 Car Probe uses the internet only for the probe server, `https://probe.services.lipkau.net`.
 It uploads saved reports of up to 25 MB by itself, over any connection with internet, including a phone's hotspot.
 A checkbox in step 13 turns that off.
+[Crash reports](#crash-reports) go out by themselves too.
 Everything else starts with a tap: connecting the car, uploading a larger report, checking for, downloading and installing updates or the launcher, and the internet test in step 7.
 It uses the connection that the unit has, and never changes the Wi-Fi.
 
@@ -106,6 +107,21 @@ During a drive recording nothing is uploaded; it goes on after you finish the dr
 When the server refuses the car, uploads stop until the car is connected again.
 A report that the server refuses, for example because it is too large, stays there and doesn't hold up the others.
 A newer report also contains the earlier recordings.
+
+### Crash reports
+
+If Car Probe or the launcher crashes, Car Probe uploads a crash report by itself, as soon as there is a connection with internet.
+It has the app, its version, the time, the thread and the stack trace, which says where in the code it happened.
+Of the error messages in it, only names from code and the numbers of an index stay; everything else is replaced by "…", because it could be a name or a number.
+
+"Send crash reports by itself" in step 13 turns this off for both apps, and deletes the crash reports that wait.
+It is separate from the checkbox for saved reports.
+
+- **Each crash is sent once per version**, and at most five different ones a day.
+- **At most five wait**, apart from the saved reports.
+- **The same rules apply as for other uploads:** nothing during a drive recording or after the server refused the car.
+- **A crash right at the start of Car Probe** can't be sent, because Car Probe has to run to send it.
+  The launcher can crash at every start, and Car Probe still gets its report.
 
 ## What the report contains
 
@@ -188,6 +204,7 @@ What came after that has run only on a simulated unit, in the tests:
 - **From 2.9:** going on with a recording by itself [after the unit slept](#after-the-unit-slept), and noting how much is missing.
   Also the time and version of each answer, the entries for settings that keep changing, and leaving callers' names and numbers out of the settings in a report.
 - **From 2.10:** the internet test in step 7.
+- **From 2.12:** [crash reports](#crash-reports), above all whether Android starts Car Probe again to send its own.
 
 The pictures above come from those tests too.
 

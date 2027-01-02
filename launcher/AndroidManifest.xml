@@ -3,8 +3,8 @@
      updates. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="net.lipkau.binnacle.launcher"
-    android:versionCode="3"
-    android:versionName="0.3">
+    android:versionCode="4"
+    android:versionName="0.4">
 
     <!-- Names the connected phones and receives their signal and battery levels. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -16,7 +16,8 @@
     <!-- Installs a checked update from the probe server. Android asks the user to confirm each one. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- The apps on the unit that can be opened, and Car Probe, which has this car's credential. -->
+    <!-- The apps on the unit that can be opened, and Car Probe, which has this car's credential and
+         uploads Binnacle's crash reports. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />

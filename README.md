@@ -68,6 +68,7 @@ Together they work like this:
 2. Car Probe installs the launcher from the server.
    The launcher takes over the connection, so you don't connect it again.
 3. Car Probe uploads its reports, which show what the launcher can do next.
+   If either app crashes, Car Probe also sends a short crash report, unless you turn that off.
 4. New builds of both apps reach the unit through the server.
    Nothing is installed until you tap it and Android asks you to confirm.
 

@@ -8,11 +8,12 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 
+import net.lipkau.binnacle.shared.Crash;
 import net.lipkau.binnacle.shared.DeviceKey;
 
 /**
- * Hands this car's credential to the launcher, and to no app that isn't signed with Car Probe's own certificate. It checks
- * that itself instead of declaring a signature permission: Android grants one only if the app declaring it was
+ * Hands this car's credential to the launcher and takes the launcher's crash reports. It answers no app that isn't signed
+ * with Car Probe's own certificate. It checks that itself instead of declaring a signature permission: Android grants one only if the app declaring it was
  * installed first, and the launcher may be there before the Car Probe that has this provider.
  */
 public final class DeviceKeyProvider extends ContentProvider {
@@ -24,8 +25,12 @@ public final class DeviceKeyProvider extends ContentProvider {
         if (callers == null || packages.checkSignatures(callers[0], getContext().getPackageName()) != PackageManager.SIGNATURE_MATCH) {
             throw new SecurityException("Only for apps signed with Car Probe's key");
         }
-        if (!DeviceKey.METHOD.equals(method)) return null;
         Bundle answer = new Bundle();
+        if (Crash.METHOD.equals(method) && extras != null) {
+            answer.putBoolean(Crash.TAKEN, Crashes.take(getContext(), extras.getString(Crash.ID), extras.getString(Crash.TEXT)));
+            return answer;
+        }
+        if (!DeviceKey.METHOD.equals(method)) return null;
         answer.putString(DeviceKey.METHOD, Prefs.get(getContext()).getString(Prefs.DEVICE_KEY, null));
         return answer;
     }

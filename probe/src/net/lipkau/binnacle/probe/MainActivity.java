@@ -385,7 +385,7 @@ public final class MainActivity extends Activity {
                 + "It records app names, connection events, station names and your phones' Bluetooth names. Bluetooth "
                 + "addresses are shortened, and message and notification texts are not recorded. The optional drive test "
                 + "records where, when and how fast you drove. Car Probe uses the internet only for the "
-                + "probe server: to upload the reports you saved, which you can turn off in step 13, and when you connect, "
+                + "probe server: to upload the reports you saved and crash reports, which you can turn off in step 13, and when you connect, "
                 + "check for updates, get the launcher or test the internet in step 7. It works the same without it.");
         if (prefs.getLong(Prefs.SEEN_VERSION, 0) > 0 && !Perms.notificationAccess(this)) {
             note("After an update, check that notification access below is still allowed.");
@@ -898,6 +898,13 @@ public final class MainActivity extends Activity {
         automatic.setChecked(Uploader.automatic(this));
         automatic.setOnCheckedChangeListener((v, on) -> { Uploader.setAutomatic(getApplicationContext(), on); refreshLive(); });
         add(automatic, ViewGroup.LayoutParams.WRAP_CONTENT);
+        CheckBox crashes = new CheckBox(this);
+        crashes.setText("Send crash reports by itself. If Car Probe or the launcher crashes, its report says where in the code, with the version and the time.");
+        crashes.setTextColor(TEXT);
+        crashes.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        crashes.setChecked(Crashes.on(this));
+        crashes.setOnCheckedChangeListener((v, on) -> { Crashes.set(getApplicationContext(), on); refreshLive(); });
+        add(crashes, ViewGroup.LayoutParams.WRAP_CONTENT);
         liveUpload = status();
         if (!shownReady) add(button("Go to step 1 to connect", false, v -> goTo(0)), dp(64));
         add(needsConnection(button("Upload now", true, v -> whenReady(this::upload))), dp(68));

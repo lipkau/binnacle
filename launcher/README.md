@@ -72,8 +72,15 @@ Below that are the way to Android's Wi-Fi screen and a check for updates.
 
 ## Privacy
 
-Binnacle doesn't read notifications, and stores only the chosen apps and the car's credential for the server.
+Binnacle doesn't read notifications, and stores only the chosen apps, the car's credential for the server and a report of a crash until Car Probe has it.
 Everything but updates works without internet, and Binnacle never changes the Wi-Fi or its network.
+
+## Crash reports
+
+If Binnacle crashes, it writes down where in its code, with its version and the time.
+The next time it starts, it gives that to Car Probe, which uploads it as soon as there is internet.
+You don't have to open Car Probe for that, but it has to be installed and [connected](../probe/README.md#connecting-the-car), in version 2.12 or later.
+[Crash reports](../probe/README.md#crash-reports) in Car Probe's page says what is in one and how to turn them off, for both apps at once.
 
 ## Updates
 
@@ -105,6 +112,7 @@ These depend on what the Dynavin does:
   Binnacle is therefore an ordinary app until "Offer Binnacle as home screen" is turned on in Setup.
 - **Wi-Fi:** Dynavin may have changed or removed Android's Wi-Fi screens.
 - **Installing from Car Probe:** Android's installer adding Binnacle for the first time.
+- **Crash reports:** handing one to Car Probe.
 - **Updates:** getting the credential from Car Probe, and Android's installer replacing the running app.
   As the home screen, Binnacle should come back by itself.
 

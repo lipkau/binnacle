@@ -33,6 +33,7 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CameraMetadata;
 import android.location.Location;
+import android.media.MediaMetadata;
 import android.location.LocationManager;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
@@ -228,6 +229,28 @@ public class SmokeTest {
         controller.pause().stop().destroy();
         assertEquals("all thirteen steps visited", 13, titlesSeen.size());
         assertNoCrash();
+    }
+
+    @Test
+    public void radioCheckShowsTheCurrentPictureAndNeverReusesIt() {
+        Bitmap art = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888);
+        RadioSample sample = RadioSample.read(new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, "Station")
+                .putString("vendor.dab.text", "Now: One. Next: Two")
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, 1000).build());
+        assertEquals(art, sample.picture);
+        assertTrue(sample.summary, sample.summary.contains("Station"));
+        assertTrue(sample.summary, sample.summary.contains("Now: One. Next: Two"));
+        assertTrue(sample.summary, sample.summary.contains("64 × 48"));
+
+        RadioSample link = RadioSample.read(new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_ART_URI, "content://private/art").build());
+        assertNull(link.picture);
+        assertTrue(link.summary, link.summary.contains("link only"));
+        assertFalse(link.summary, link.summary.contains("private"));
+        assertNull(RadioSample.read(null).picture);
+        assertTrue(RadioSample.read(new MediaMetadata.Builder().build()).summary.contains("No picture"));
     }
 
     @Test
@@ -501,6 +524,8 @@ public class SmokeTest {
         shadowOf(app.getSystemService(NotificationManager.class)).setNotificationListenerAccessGranted(
                 new ComponentName(app, ProbeNotificationListener.class), false);
         assertTrue("missing access named", service.get().runTransport("session_next", "com.vendor.dabradio").contains("notification access is missing"));
+        assertTrue(service.get().radioSample("com.vendor.dabradio").summary.contains("notification access"));
+        assertTrue(service.get().radioSample(null).summary.contains("step 2"));
         idleFor(Duration.ofSeconds(3));
         service.destroy();
         Report.flush();

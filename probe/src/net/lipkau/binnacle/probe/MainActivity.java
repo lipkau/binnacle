@@ -25,6 +25,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -508,10 +509,36 @@ public final class MainActivity extends Activity {
         add(button("Open the radio", true, v -> { mark("radio watch started"); openApp(Prefs.RADIO_APP); }), dp(72));
         answer("radio_background", "Back here, is the radio still playing?", "Yes", "No");
         answer("radio_band", "What were you listening to?", "DAB+", "FM", "Both");
+        heading("DAB+ song and picture");
+        body("Wait for song text and a picture on the radio’s Now Playing screen. Come back here while it plays, "
+                + "then check what Android shares. Repeat after the song or picture changes.");
+        add(button("Check DAB+ text and picture", true, v -> checkRadio()), dp(72));
+        answer("dab_match", "What matched the radio’s Now Playing screen?", "Both", "Song text", "Picture", "Neither");
         heading("Station names the unit stores");
         liveStation = status();
         note("Change the station a few more times, on DAB+ and FM if you can, and look here after each change.");
         answer("station_setting", "Does the name for what you hear follow each change?", "Yes", "Only on DAB+", "Only on FM", "No");
+    }
+
+    private void checkRadio() {
+        RecorderService service = RecorderService.instance;
+        if (service == null || Report.driving()) {
+            Toast.makeText(this, "Start a regular recording first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String pkg = prefs.getString(Prefs.RADIO_APP, null);
+        RadioSample sample = service.radioSample(pkg);
+        Report.event("TEST", "DAB+ check " + pkg + " " + sample.summary.replace('\n', ' '));
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("What the radio shares with Android")
+                .setMessage(sample.summary).setPositiveButton("Close", null);
+        if (sample.picture != null) {
+            ImageView image = new ImageView(this);
+            image.setAdjustViewBounds(true);
+            image.setMaxHeight(dp(160));
+            image.setImageBitmap(sample.picture);
+            dialog.setView(image);
+        }
+        dialog.show();
     }
 
     private void stepControl() {
